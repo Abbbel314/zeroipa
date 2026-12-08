@@ -118,7 +118,7 @@ void HelpPopup::build() {
     }
 
     footer_ = lv_label_create(panel_);
-    lv_label_set_text(footer_, "7 / DEL / ESC  Close   PRSC  Shot   F12  Theme");
+    lv_label_set_text(footer_, "7 / DEL / ESC  Close   PRSC Shot   9  Theme");
     lv_label_set_long_mode(footer_, LV_LABEL_LONG_CLIP);
     auto* footer_font = assets_.load_standard_font(10);
     lv_obj_set_style_text_font(footer_, footer_font ? footer_font : &lv_font_montserrat_10, 0);
@@ -163,8 +163,8 @@ void HelpPopup::update_rows(model::AppPage page) {
     const auto& rows = chinese_ ? kGuideRowsCN : kGuideRowsEN;
     lv_label_set_text(title_, chinese_ ? "侧载教程" : "Sideload guide");
     lv_label_set_text(page_badge_, chinese_ ? "5 步" : "5 STEPS");
-    lv_label_set_text(footer_, chinese_ ? "7 切中/英  F12 外观  DEL/ESC 关闭"
-                                        : "7  CN/EN  F12 Theme  DEL/ESC Close  PRSC Shot");
+    lv_label_set_text(footer_, chinese_ ? "7 切中/英  9 外观  DEL/ESC 关闭"
+                                        : "7  CN/EN  9 Theme  DEL/ESC Close  PRSC Shot");
 
     auto* cjk_font = chinese_ ? assets_.load_font("NotoSansSC-Guide.ttf", 12) : nullptr;
     auto* title_font = chinese_ ? assets_.load_font("NotoSansSC-Guide.ttf", 15) : nullptr;

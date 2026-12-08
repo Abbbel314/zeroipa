@@ -20,7 +20,7 @@
     ],
     "icon": "assets/images/zeroiossideload.png",
     "license": "MIT",
-    "source_repo": "https://github.com/Abbbel314/ios-sideload",
+    "source_repo": "https://github.com/Abbbel314/zeroiossideload",
     "author": { "github": "Abbbel314", "display_name": "abbbel" },
     "share_code": "IOSL",
     "permissions": {

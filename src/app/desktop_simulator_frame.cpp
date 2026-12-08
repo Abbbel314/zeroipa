@@ -64,6 +64,8 @@ uint32_t map_control_key(SDL_Keycode key) {
             return platform::kKeyHelp;
         case SDLK_F12:
             return platform::kKeyTheme;
+        case SDLK_9:
+            return '9';
         default:
             return 0;
     }

@@ -170,14 +170,14 @@ public:
 
 private:
     bool handle_key(uint32_t key, bool long_pressed) {
-        // F12 (fn+P) cycles this app's appearance: follow machine → dark → light.
-        if (key == platform::kKeyTheme) {
+        // Theme: key 9 (single press, fastest) or F12 (fn+P). Key 8 stays unbound.
+        if (key == platform::kKeyTheme || key == '9') {
             if (!long_pressed && toggle_theme_ && toggle_theme_data_) {
                 toast_->hide();
                 const char* label = toggle_theme_(toggle_theme_data_);
                 toast_->show(std::string("Appearance: ") + (label ? label : ""),
                              view::widgets::ToastTone::Default,
-                             1600);
+                             2200);
             }
             return true;
         }

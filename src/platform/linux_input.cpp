@@ -205,6 +205,8 @@ uint32_t map_evdev_key(uint16_t code) {
             return '7';
         case KEY_8:
             return '8';
+        case KEY_9:
+            return '9';
         case KEY_SYSRQ:
             return kKeyPrintScreen;
         case KEY_HELP:
@@ -233,7 +235,8 @@ bool has_nav_keys(int fd) {
 
     return has_key(KEY_ESC) || has_key(KEY_LEFT) || has_key(KEY_RIGHT) || has_key(KEY_Z) ||
            has_key(KEY_C) || has_key(KEY_4) || has_key(KEY_5) || has_key(KEY_6) ||
-           has_key(KEY_7) || has_key(KEY_8) || has_key(KEY_SYSRQ) || has_key(KEY_HELP) ||
+           has_key(KEY_7) || has_key(KEY_8) || has_key(KEY_9) ||
+           has_key(KEY_SYSRQ) || has_key(KEY_HELP) ||
            has_key(KEY_F12) || has_key(KEY_DELETE) || has_key(KEY_BACKSPACE);
 }
 

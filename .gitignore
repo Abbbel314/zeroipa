@@ -158,3 +158,12 @@ dist/
 __pycache__/
 *.pyc
 *.pyo
+
+# =========================
+# Signing credentials — never commit
+# =========================
+*.p12
+*.mobileprovision
+*.cer
+*.provisionprofile
+sign.json
