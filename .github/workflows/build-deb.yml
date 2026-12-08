@@ -24,10 +24,17 @@ jobs:
       - name: Install cross toolchain and packaging tools
         run: |
           sudo apt-get update
+          # Target headers/libs come from the BSP sysroot that the toolchain
+          # file downloads, so no arm64/host -dev packages are needed here.
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build pkg-config dpkg-dev \
-            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
-            libpng-dev libjpeg-dev libfreetype-dev libsdl2-dev libfmt-dev zlib1g-dev
+            build-essential cmake ninja-build pkg-config dpkg-dev file \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+
+      - name: Cache BSP sysroot
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: bsp-sysroot-v0.0.4-${{ runner.os }}
 
       - name: Configure (cp0-cross)
         run: cmake --preset cp0-cross -DCMAKE_BUILD_TYPE=Release
