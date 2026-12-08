@@ -1,0 +1,461 @@
+/*
+ * SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "app.h"
+
+#include "application_config.h"
+#include "asset_manager.h"
+#include "backend_bridge.h"
+#include "help_popup.h"
+#include "logger.h"
+#include "linux_input.h"
+#include "screenshot_service.h"
+#include "screen_manager.h"
+#include "base_viewmodel.h"
+#include "theme.h"
+#include "toast.h"
+
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <string>
+
+#if USE_DESKTOP
+#include "desktop_simulator_frame.h"
+#endif
+
+#if !USE_DESKTOP
+#if APP_USE_DRM
+#include "src/drivers/display/drm/lv_linux_drm.h"
+#else
+#include "src/drivers/display/fb/lv_linux_fbdev.h"
+#endif
+#endif
+
+#ifndef APP_FRAMEBUFFER_DEVICE
+#define APP_FRAMEBUFFER_DEVICE "/dev/fb0"
+#endif
+
+#ifndef APP_DRM_DEVICE
+#define APP_DRM_DEVICE "/dev/dri/card0"
+#endif
+
+#ifndef APP_DRM_CONNECTOR_ID
+#define APP_DRM_CONNECTOR_ID -1
+#endif
+
+#ifndef APP_CONFIG_FILE
+#define APP_CONFIG_FILE "template-app.conf"
+#endif
+
+namespace app {
+namespace {
+
+void quit_requested_observer(lv_observer_t* observer, lv_subject_t* subject) {
+    auto* running = static_cast<bool*>(lv_observer_get_user_data(observer));
+    if (running && lv_subject_get_int(subject)) {
+        *running = false;
+    }
+}
+
+void help_requested_observer(lv_observer_t* observer, lv_subject_t* subject) {
+    auto* popup = static_cast<view::widgets::HelpPopup*>(lv_observer_get_user_data(observer));
+    if (!popup || !lv_subject_get_int(subject)) {
+        return;
+    }
+    if (popup->visible()) {
+        popup->hide();
+    }
+    else {
+        // The page is available through the popup's own show() at click time;
+        // use Home as the neutral context for a nav-bar triggered help.
+        popup->show(model::AppPage::Home);
+    }
+}
+
+std::string writable_config_path() {
+#if USE_DESKTOP
+    return APP_CONFIG_FILE;
+#else
+    if (const char* xdg_config_home = std::getenv("XDG_CONFIG_HOME")) {
+        const std::filesystem::path root(xdg_config_home);
+        if (!root.empty() && root.is_absolute()) {
+            return (root / "zeroiossideload" / "zeroiossideload.conf").string();
+        }
+    }
+    if (const char* home = std::getenv("HOME")) {
+        const std::filesystem::path root(home);
+        if (!root.empty() && root.is_absolute()) {
+            return (root / ".config" / "zeroiossideload" / "zeroiossideload.conf").string();
+        }
+    }
+    return APP_CONFIG_FILE;
+#endif
+}
+
+// 外观切换的上下文：ShortcutController 通过无状态的函数指针 + user_data 调进来，
+// 这里拿着当前三态、要重绘的对象和配置落点。
+struct ThemeToggleContext {
+    std::string appearance;          // auto / dark / light
+    viewmodel::BaseViewModel* view_model;
+    lv_display_t* display;
+    const lv_font_t* font;
+    const std::string* config_path;
+};
+
+const char* toggle_theme_callback(void* user_data) {
+    auto* ctx = static_cast<ThemeToggleContext*>(user_data);
+    if (!ctx) {
+        return "";
+    }
+
+    static const char* const kCycle[] = {"auto", "dark", "light"};
+    int index = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (ctx->appearance == kCycle[i]) {
+            index = i;
+            break;
+        }
+    }
+    ctx->appearance = kCycle[(index + 1) % 3];
+
+    const bool dark = ctx->appearance == "auto" ? view::machine_theme().dark_mode
+                                                : (ctx->appearance == "dark");
+    ctx->view_model->set_dark_mode(dark);
+    view::apply_lvgl_theme(ctx->display, dark, ctx->font);
+
+    std::string error;
+    if (save_application_appearance(*ctx->config_path, ctx->appearance, error)) {
+        LOG_INFO("appearance={} saved to {}", ctx->appearance, *ctx->config_path);
+    } else {
+        LOG_WARN("failed to save appearance to {}: {}", *ctx->config_path, error);
+    }
+
+    if (ctx->appearance == "auto") {
+        return "Follow machine";
+    }
+    return ctx->appearance == "dark" ? "Dark" : "Light";
+}
+
+class ShortcutController {
+public:
+    using ThemeToggleHandler = const char* (*)(void* user_data);
+
+    ShortcutController(viewmodel::BaseViewModel& view_model, AssetManager& assets,
+                       ThemeToggleHandler toggle_theme = nullptr, void* toggle_theme_data = nullptr)
+        : view_model_(view_model),
+          toggle_theme_(toggle_theme),
+          toggle_theme_data_(toggle_theme_data),
+          toast_(std::make_unique<view::widgets::Toast>(lv_layer_top(), view_model, assets)),
+          help_popup_(std::make_unique<view::widgets::HelpPopup>(lv_layer_top(), view_model, assets)) {
+        toast_->build();
+        help_popup_->build();
+        help_observer_ = lv_subject_add_observer(view_model.help_requested_subject(),
+                                                 help_requested_observer,
+                                                 help_popup_.get());
+        platform::set_global_key_listener(global_key_listener, this);
+        platform::set_key_release_listener(key_release_listener, this);
+    }
+
+    ~ShortcutController() {
+        if (help_observer_) {
+            lv_observer_remove(help_observer_);
+        }
+        platform::clear_key_release_listener(key_release_listener, this);
+        platform::clear_global_key_listener(global_key_listener, this);
+    }
+
+private:
+    bool handle_key(uint32_t key, bool long_pressed) {
+        // F12 (fn+P) cycles this app's appearance: follow machine → dark → light.
+        if (key == platform::kKeyTheme) {
+            if (!long_pressed && toggle_theme_ && toggle_theme_data_) {
+                toast_->hide();
+                const char* label = toggle_theme_(toggle_theme_data_);
+                toast_->show(std::string("Appearance: ") + (label ? label : ""),
+                             view::widgets::ToastTone::Default,
+                             1600);
+            }
+            return true;
+        }
+
+        if (key == platform::kKeyPrintScreen) {
+            if (!long_pressed) {
+                const auto result = platform::screenshot::capture_active_screen();
+                if (result.success) {
+                    LOG_INFO("screenshot saved: {}", result.path);
+                    toast_->show_highlighted("Saved to ",
+                                             result.path,
+                                             "",
+                                             view::widgets::ToastTone::Success,
+                                             5200,
+                                             true);
+                }
+                else {
+                    LOG_WARN("screenshot failed: {}", result.error);
+                    toast_->show("Screenshot failed: " + result.error,
+                                 view::widgets::ToastTone::Error,
+                                 3200);
+                }
+            }
+            return true;
+        }
+
+        // Key 7 opens the tutorial; while open, 7 switches CN/EN.
+        if (key == '7') {
+            if (!long_pressed) {
+                if (help_popup_->visible()) {
+                    help_popup_->toggle_language();
+                }
+                else {
+                    toast_->hide();
+                    help_popup_->show(view_model_.current_page());
+                }
+            }
+            return true;
+        }
+
+        if (help_popup_->visible()) {
+            if ((key == LV_KEY_ESC || key == LV_KEY_DEL || key == LV_KEY_BACKSPACE) && !long_pressed) {
+                help_popup_->hide();
+            }
+            return true;
+        }
+
+        // Number keys 4/5/6 jump to IPA/Sign/Status; key 8 stays unbound.
+        if (!long_pressed) {
+            switch (key) {
+                case '4': view_model_.show_ipa_list_page(); return true;
+                case '5': view_model_.show_sign_page();     return true;
+                case '6': view_model_.show_status_page();   return true;
+                default: break;
+            }
+        }
+
+        // ENTER on the Sign page runs the signing backend.
+        if (key == LV_KEY_ENTER && !long_pressed &&
+            view_model_.current_page() == model::AppPage::Sign) {
+            const auto result = backend::sign();
+            if (result.ok) {
+                const std::string first = result.lines.empty() ? "signed" : result.lines.front();
+                toast_->show(first, view::widgets::ToastTone::Success, 2600);
+            }
+            else {
+                const std::string err = result.lines.empty() ? "sign failed" : result.lines.front();
+                toast_->show(err, view::widgets::ToastTone::Error, 3200);
+            }
+            return true;
+        }
+
+        // DEL (and BACKSPACE, which the on-screen DEL key emits without Fn) returns to home.
+        const bool is_back_key = key == LV_KEY_DEL || key == LV_KEY_BACKSPACE;
+        if (is_back_key && !long_pressed) {
+            if (view_model_.current_page() != model::AppPage::Home) {
+                toast_->hide();
+                view_model_.show_home_page();
+            }
+            return true;
+        }
+
+        const bool is_escape = key == LV_KEY_ESC;
+        if (!is_escape) {
+            return false;
+        }
+
+        if (long_pressed) {
+            if (exit_armed_) {
+                toast_->hide();
+                view_model_.request_quit();
+            }
+        }
+        else if (view_model_.current_page() != model::AppPage::Home) {
+            view_model_.show_home_page();
+        }
+        else {
+            exit_key_pressed_ = key;
+            exit_armed_ = true;
+            toast_->show_persistent_highlighted("Hold ",
+                                                "ESC",
+                                                " to exit",
+                                                view::widgets::ToastTone::Warning);
+        }
+        return true;
+    }
+
+    void handle_release(uint32_t key) {
+        if (key != exit_key_pressed_) {
+            return;
+        }
+
+        if (exit_armed_) {
+            toast_->hide();
+        }
+        exit_key_pressed_ = 0;
+        exit_armed_ = false;
+    }
+
+    static bool global_key_listener(uint32_t key,
+                                    const char*,
+                                    bool long_pressed,
+                                    void* user_data) {
+        auto* controller = static_cast<ShortcutController*>(user_data);
+        return controller && controller->handle_key(key, long_pressed);
+    }
+
+    static void key_release_listener(uint32_t key, const char*, void* user_data) {
+        auto* controller = static_cast<ShortcutController*>(user_data);
+        if (controller) {
+            controller->handle_release(key);
+        }
+    }
+
+    viewmodel::BaseViewModel& view_model_;
+    ThemeToggleHandler toggle_theme_;
+    void* toggle_theme_data_;
+    std::unique_ptr<view::widgets::Toast> toast_;
+    std::unique_ptr<view::widgets::HelpPopup> help_popup_;
+    lv_observer_t* help_observer_{nullptr};
+    uint32_t exit_key_pressed_{0};
+    bool exit_armed_{false};
+};
+
+#if !USE_DESKTOP
+lv_display_t* init_device_display() {
+#if APP_USE_DRM
+    auto* display = lv_linux_drm_create();
+    if (!display) {
+        return nullptr;
+    }
+
+    if (lv_linux_drm_set_file(display, APP_DRM_DEVICE, APP_DRM_CONNECTOR_ID) != LV_RESULT_OK) {
+        lv_display_delete(display);
+        return nullptr;
+    }
+
+    platform::init_key_input(display);
+    return display;
+#else
+    auto* display = lv_linux_fbdev_create();
+    if (!display) {
+        return nullptr;
+    }
+
+    if (lv_linux_fbdev_set_file(display, APP_FRAMEBUFFER_DEVICE) != LV_RESULT_OK) {
+        lv_display_delete(display);
+        return nullptr;
+    }
+
+    platform::init_key_input(display);
+    return display;
+#endif
+}
+#endif
+
+} // namespace
+
+int Application::run() {
+    logger::Logger::init();
+    logger::Logger::set_tag("zeroiossideload");
+
+    lv_init();
+
+    AssetManager assets;
+    for (const auto& root : assets.roots()) {
+        LOG_INFO("asset root: {}", root.string());
+    }
+
+    viewmodel::BaseViewModel view_model;
+    const std::string user_config_path = writable_config_path();
+    std::string loaded_config_path = APP_CONFIG_FILE;
+    if (user_config_path != APP_CONFIG_FILE) {
+        std::error_code filesystem_error;
+        if (std::filesystem::is_regular_file(user_config_path, filesystem_error)) {
+            loaded_config_path = user_config_path;
+        }
+    }
+
+    ApplicationConfig config;
+    std::string config_error;
+    // 机器主题先读进来：palette() 从这里取 accent 和覆盖色，后面所有界面都跟着它
+    view::set_machine_theme(view::load_machine_theme());
+    const auto& machine_theme = view::machine_theme();
+    if (machine_theme.loaded) {
+        LOG_INFO("machine theme: {} (appearance={}, accent={:06x})",
+                 machine_theme.source,
+                 machine_theme.dark_mode ? "dark" : "light",
+                 machine_theme.accent);
+    } else {
+        LOG_INFO("machine theme not found; built-in palette");
+    }
+
+    // 外观三态：配置文件写的 appearance 优先，其次老的 dark_mode，最后跟随机器
+    std::string appearance = "auto";
+    if (load_application_config(loaded_config_path, config, config_error)) {
+        if (config.has_appearance) {
+            appearance = config.appearance;
+        } else if (config.has_dark_mode) {
+            appearance = config.dark_mode ? "dark" : "light";
+        }
+        LOG_INFO("loaded config: {} (appearance={})", loaded_config_path, appearance);
+    } else {
+        LOG_WARN("failed to load config {}: {}; using defaults", loaded_config_path, config_error);
+    }
+    const bool initial_dark =
+        appearance == "auto" ? machine_theme.dark_mode : (appearance == "dark");
+    view_model.set_dark_mode(initial_dark);
+
+#if USE_DESKTOP
+    DesktopSimulatorFrame simulator_frame(assets);
+    auto* display = simulator_frame.display();
+#else
+    auto* display = init_device_display();
+#endif
+    if (!display) {
+        LOG_ERROR("failed to initialize display");
+        return 1;
+    }
+
+    auto* standard_font = assets.load_standard_font(14);
+    view::apply_lvgl_theme(display,
+                           view_model.is_dark_mode(),
+                           standard_font ? standard_font : LV_FONT_DEFAULT);
+
+#if USE_DESKTOP
+    simulator_frame.bind_dark_mode(view_model.dark_mode_subject());
+#endif
+
+    ThemeToggleContext theme_toggle{appearance, &view_model, display,
+                                    standard_font ? standard_font : LV_FONT_DEFAULT,
+                                    &user_config_path};
+
+    ScreenManager screen_manager(view_model, assets);
+    screen_manager.start();
+    ShortcutController shortcuts(view_model, assets, toggle_theme_callback, &theme_toggle);
+
+    bool running = true;
+    auto* quit_observer = lv_subject_add_observer(view_model.quit_requested_subject(),
+                                                  quit_requested_observer,
+                                                  &running);
+
+    LOG_INFO("LVGL app started at {}x{}", lv_display_get_horizontal_resolution(display),
+             lv_display_get_vertical_resolution(display));
+    while (running
+#if USE_DESKTOP
+           && simulator_frame.process_events()
+#endif
+    ) {
+        lv_timer_handler();
+        lv_delay_ms(5);
+    }
+
+    if (quit_observer) {
+        lv_observer_remove(quit_observer);
+    }
+
+    return 0;
+}
+
+} // namespace app

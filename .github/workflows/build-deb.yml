@@ -1,0 +1,55 @@
+#
+# Build the CardputerZero deb on CI.
+#
+# The dev box can't cross-compile (no aarch64 toolchain, no dpkg-deb), so this
+# workflow does the arm64 build + packaging on Ubuntu and uploads the .deb.
+#
+# SPDX-License-Identifier: MIT
+
+name: build-deb
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross toolchain and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config dpkg-dev \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+            libpng-dev libjpeg-dev libfreetype-dev libsdl2-dev libfmt-dev zlib1g-dev
+
+      - name: Configure (cp0-cross)
+        run: cmake --preset cp0-cross -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Release
+        run: cmake --build build/cp0-cross --config Release -j"$(nproc)"
+
+      - name: Package deb
+        working-directory: build/cp0-cross
+        run: |
+          cpack -C Release
+          # CPACK_OUTPUT_FILE_PREFIX points at <source>/dist, so surface it here.
+          ls -lh "${GITHUB_WORKSPACE}/dist" || true
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p out
+          find "${GITHUB_WORKSPACE}" -maxdepth 3 -name '*.deb' -print -exec cp {} out/ \;
+          ls -lh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zeroiossideload-deb
+          path: out/*.deb
+          if-no-files-found: error

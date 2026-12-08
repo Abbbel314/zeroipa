@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""
+ZeroiOSSideload backend CLI.
+
+Sub-commands:
+  sign    重签 IPA（调用随包分发的 zsign-arm64）
+  install 通过 libimobiledevice 把已签名 IPA 装到 iPhone
+  status  输出签名工作站健康度 JSON（zsign / usbmuxd / 设备 / 证书到期）
+
+所有命令统一输出一行 JSON，方便 UI 侧解析：
+  {"ok": true, ...} 或 {"ok": false, "error": "..."}
+
+SPDX-License-Identifier: MIT
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+APP_NAME = "zeroiossideload"
+BACKEND_DIR = Path(os.environ.get("ZEROIOS_BACKEND_DIR", Path(__file__).resolve().parent))
+ZSIGN = BACKEND_DIR / "zsign" / "zsign-arm64"
+CONFIG_PATH = Path.home() / ".config" / APP_NAME / "sign.json"
+DEFAULT_OUT_DIR = Path.home() / "ipa" / "signed"
+
+# Set from CLI flags before any emit(); drives text-row output for the LVGL UI.
+_LINES_MODE = False
+_LINES_COMMAND = ""
+
+
+# --------------------------------------------------------------------------- #
+# helpers
+# --------------------------------------------------------------------------- #
+
+class SignError(Exception):
+    """Raised by do_sign(); carries hint/log for structured output."""
+
+    def __init__(self, message: str, hint: str | None = None, log: str | None = None):
+        super().__init__(message)
+        self.message = message
+        self.hint = hint
+        self.log = log
+
+
+def emit(payload: dict) -> None:
+    """Print a single JSON line and exit with a matching status code.
+
+    When --lines is active, print the human-facing text rows instead so the
+    LVGL UI can display them without a JSON parser.
+    """
+    if _LINES_MODE and payload.get("ok"):
+        rows = payload.get("rows")
+        if not isinstance(rows, list):
+            rows = _render_lines(payload)
+        for line in rows:
+            print(line)
+        sys.exit(0)
+    print(json.dumps(payload, ensure_ascii=False))
+    sys.exit(0 if payload.get("ok") else 1)
+
+
+def _basename(path: str) -> str:
+    """Last path component, tolerant of both / and \\ separators."""
+    value = str(path).rstrip("/\\")
+    if not value:
+        return ""
+    return value.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def _render_lines(payload: dict) -> list[str]:
+    """Fixed-width rows matching the Status screen layout (12 px font)."""
+    cmd = _LINES_COMMAND
+
+    def fit(label: str, value: str) -> str:
+        return f"{label:<13}{value}"
+
+    if cmd == "status":
+        zsign = payload.get("zsign_version") or ("ready" if payload.get("zsign") else "missing")
+        if payload.get("zsign_version"):
+            zsign = "arm64 ready"
+        usb = "up" if payload.get("usbmuxd") else "off"
+        dev = "none" if not payload.get("devices") else f"{payload['device_count']} connected"
+        last = payload.get("last_signed") or "--"
+        last = _basename(last) if last != "--" else last
+        exp = payload.get("expires") or "--"
+        return [
+            fit("zsign", zsign),
+            fit("usbmuxd", usb),
+            fit("device", dev),
+            fit("last sign", last),
+            fit("valid until", exp),
+        ]
+
+    if cmd in ("sign", "renew"):
+        name = _basename(payload.get("output", ""))
+        return [
+            fit("signed", name or "ok"),
+            fit("size", f"{payload.get('size', 0) // 1024} KB"),
+            fit("valid until", payload.get("expires") or "--"),
+            fit("stage", payload.get("stage", "done")),
+        ]
+
+    if cmd == "config":
+        return [
+            fit("IPA", payload.get("ipa", "--")),
+            fit("CERT", payload.get("cert", "--")),
+            fit("PROV", payload.get("provision", "--")),
+            fit("BUNDLE", payload.get("bundle", "auto")),
+            fit("METHOD", payload.get("method", "zsign")),
+        ]
+
+    return [payload.get("error") or "unknown"]
+
+
+def fail(message: str, hint: str | None = None, log: str | None = None, **extra) -> None:
+    payload = {"ok": False, "error": message}
+    if hint:
+        payload["hint"] = hint
+    if log:
+        payload["log"] = log
+    payload.update(extra)
+    emit(payload)
+
+
+def load_config() -> dict:
+    if not CONFIG_PATH.is_file():
+        fail(f"config not found: {CONFIG_PATH}",
+             hint="create it with ipa / cert / cert_password / provision fields")
+    try:
+        return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        fail(f"cannot read config: {exc}")
+
+
+def run(cmd: list[str], timeout: int = 180) -> subprocess.CompletedProcess:
+    """Run a command capturing output; never raise on non-zero exit."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        fail(f"command not found: {cmd[0]}")
+        raise  # unreachable, keeps type checkers happy
+    except OSError as exc:
+        # e.g. WinError 193 when a foreign-arch binary is executed on the host.
+        fail(f"cannot execute {cmd[0]}: {exc}")
+        raise
+    except subprocess.TimeoutExpired:
+        fail(f"command timed out after {timeout}s: {' '.join(cmd)}")
+        raise
+
+
+# --------------------------------------------------------------------------- #
+# certificate helpers
+# --------------------------------------------------------------------------- #
+
+def provision_expiry(provision: Path) -> str | None:
+    """Read ExpirationDate from a .mobileprovision (CMS-wrapped plist)."""
+    try:
+        raw = provision.read_bytes()
+    except OSError:
+        return None
+    # The plist sits between the first '<?xml' and the closing '</plist>'.
+    start = raw.find(b"<?xml")
+    end = raw.find(b"</plist>")
+    if start < 0 or end < 0:
+        return None
+    blob = raw[start:end + len(b"</plist>")]
+    try:
+        data = plistlib.loads(blob)
+    except Exception:
+        return None
+    expiry = data.get("ExpirationDate")
+    if isinstance(expiry, datetime):
+        # .mobileprovision dates are naive UTC; only convert when a tz is set,
+        # otherwise astimezone() would shift them by the local offset.
+        if expiry.tzinfo is not None:
+            expiry = expiry.astimezone(timezone.utc)
+        return expiry.strftime("%Y-%m-%d")
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# sub-commands
+# --------------------------------------------------------------------------- #
+
+def do_sign() -> dict:
+    """Sign the configured IPA. Returns a result dict; raises SignError on failure."""
+    cfg = load_config()
+    ipa = Path(cfg.get("ipa", ""))
+    cert = Path(cfg.get("cert", ""))
+    provision = Path(cfg.get("provision", ""))
+    password = cfg.get("cert_password", "")
+
+    if not ZSIGN.is_file():
+        raise SignError(f"zsign binary missing: {ZSIGN}")
+    if not ipa.is_file():
+        raise SignError(f"ipa not found: {ipa}")
+    if not cert.is_file():
+        raise SignError(f"p12 not found: {cert}")
+    if not provision.is_file():
+        raise SignError(f"provision not found: {provision}")
+    if not os.access(ZSIGN, os.X_OK):
+        raise SignError(f"zsign is not executable: {ZSIGN}", hint=f"chmod +x {ZSIGN}")
+
+    out_dir = Path(cfg.get("output_dir", DEFAULT_OUT_DIR))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_ipa = out_dir / ipa.name
+
+    cmd = [str(ZSIGN), "-k", str(cert), "-p", password, "-m", str(provision),
+           "-o", str(out_ipa), str(ipa)]
+    bundle_id = cfg.get("bundle_id", "").strip()
+    if bundle_id:
+        cmd[1:1] = ["-b", bundle_id]
+
+    result = run(cmd, timeout=600)
+    log = (result.stdout or "") + (result.stderr or "")
+    if result.returncode != 0:
+        raise SignError(f"zsign exited with {result.returncode}", log=log.strip()[-2000:])
+    if not out_ipa.is_file():
+        raise SignError("zsign reported success but no output ipa", log=log.strip()[-2000:])
+
+    return {
+        "ok": True,
+        "output": str(out_ipa),
+        "size": out_ipa.stat().st_size,
+        "expires": provision_expiry(provision),
+        "log": log.strip()[-500:],
+    }
+
+
+def cmd_sign(args) -> None:
+    try:
+        emit(do_sign())
+    except SignError as exc:
+        fail(exc.message, hint=exc.hint, log=exc.log)
+
+
+def cmd_install(args) -> None:
+    cfg = load_config()
+    signed = Path(args.ipa or cfg.get("last_signed", ""))
+    if not signed.is_file():
+        fail(f"signed ipa not found: {signed}",
+             hint="run the sign step first")
+
+    if shutil.which("ideviceinstaller") is None:
+        fail("ideviceinstaller not installed",
+             hint="apt install ideviceinstaller usbmuxd")
+
+    if shutil.which("usbmuxd") and shutil.which("systemctl"):
+        # usbmuxd is socket-activated on most distros; make sure it is up.
+        run(["systemctl", "start", "usbmuxd"], timeout=10)
+
+    devices = run(["idevice_id", "-l"], timeout=10)
+    udids = [line.strip() for line in devices.stdout.splitlines() if line.strip()]
+    if not udids:
+        fail("no iPhone detected",
+             hint="set USB-SW to Host and trust this computer on the iPhone")
+
+    result = run(["ideviceinstaller", "-i", str(signed)], timeout=600)
+    log = (result.stdout or "") + (result.stderr or "")
+    if result.returncode != 0:
+        fail(f"ideviceinstaller exited with {result.returncode}", log=log.strip()[-2000:])
+
+    cfg["last_signed"] = str(signed)
+    _write_config(cfg)
+    emit({"ok": True, "installed": str(signed), "devices": udids,
+          "log": log.strip()[-500:]})
+
+
+def try_run(cmd: list[str], timeout: int = 10) -> subprocess.CompletedProcess | None:
+    """Best-effort probe for status reporting; returns None instead of exiting."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def cmd_status(args) -> None:
+    cfg: dict = {}
+    if CONFIG_PATH.is_file():
+        try:
+            cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            cfg = {}
+
+    zsign_ready = ZSIGN.is_file() and os.access(ZSIGN, os.X_OK)
+    zsign_version = None
+    if zsign_ready:
+        probe = try_run([str(ZSIGN), "--version"])
+        if probe is not None:
+            lines = (probe.stdout or probe.stderr or "").strip().splitlines()
+            if lines:
+                zsign_version = lines[0].strip()
+        if zsign_version is None:
+            zsign_ready = False  # binary present but not runnable on this host/arch
+
+    usbmuxd_up = False
+    if shutil.which("systemctl"):
+        check = try_run(["systemctl", "is-active", "usbmuxd"], timeout=5)
+        usbmuxd_up = bool(check) and check.stdout.strip() == "active"
+
+    devices: list[str] = []
+    if shutil.which("idevice_id"):
+        listing = try_run(["idevice_id", "-l"])
+        if listing:
+            devices = [line.strip() for line in listing.stdout.splitlines() if line.strip()]
+
+    provision = Path(cfg.get("provision", "")) if cfg.get("provision") else None
+    expires = provision_expiry(provision) if provision and provision.is_file() else None
+
+    emit({
+        "ok": True,
+        "zsign": zsign_ready,
+        "zsign_version": zsign_version,
+        "usbmuxd": usbmuxd_up,
+        "devices": devices,
+        "device_count": len(devices),
+        "last_signed": cfg.get("last_signed"),
+        "expires": expires,
+        "config_path": str(CONFIG_PATH),
+    })
+
+
+def cmd_renew(args) -> None:
+    """Scheduled renewal: re-sign, then re-install if an iPhone is attached."""
+    try:
+        signed = do_sign()
+    except SignError as exc:
+        fail(exc.message, hint=exc.hint, log=exc.log, stage="sign")
+
+    cfg = load_config()
+    cfg["last_signed"] = signed["output"]
+    _write_config(cfg)
+
+    installer = shutil.which("ideviceinstaller")
+    devices = []
+    if installer and shutil.which("idevice_id"):
+        listing = run(["idevice_id", "-l"], timeout=10)
+        devices = [line.strip() for line in listing.stdout.splitlines() if line.strip()]
+    if not devices:
+        emit({**signed, "stage": "signed-only", "note": "no device attached"})
+
+    result = run([installer, "-i", signed["output"]], timeout=600)
+    log = (result.stdout or "") + (result.stderr or "")
+    if result.returncode != 0:
+        fail(f"renew install failed ({result.returncode})",
+             stage="install", log=log.strip()[-2000:])
+    emit({**signed, "stage": "renewed", "devices": devices})
+
+
+def _write_config(cfg: dict) -> None:
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+# --------------------------------------------------------------------------- #
+# entry point
+# --------------------------------------------------------------------------- #
+
+def cmd_list(args) -> None:
+    """List .ipa files in the configured input directory."""
+    cfg: dict = {}
+    if CONFIG_PATH.is_file():
+        try:
+            cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            cfg = {}
+
+    ipa_cfg = cfg.get("ipa", "")
+    base = Path(ipa_cfg).parent if ipa_cfg else (Path.home() / "ipa")
+
+    items: list[str] = []
+    if base.is_dir():
+        items = sorted(p.name for p in base.glob("*.ipa") if p.is_file())
+
+    rows = [f"dir  {base}"]
+    if items:
+        for i, name in enumerate(items[:8], 1):
+            rows.append(f"{i}  {name}")
+    else:
+        rows.append("(no .ipa files here)")
+
+    emit({"ok": True, "rows": rows, "dir": str(base), "items": items, "count": len(items)})
+
+
+def cmd_config(args) -> None:
+    """Show the current signing configuration as display rows."""
+    if not CONFIG_PATH.is_file():
+        emit({"ok": False, "error": f"no config: {CONFIG_PATH}",
+              "hint": "copy sign.json.example and edit it"})
+    cfg = load_config()
+
+    def name(key: str) -> str:
+        value = str(cfg.get(key, "")).strip()
+        return _basename(value) if value else "--"
+
+    method = "zsign (local)"
+    if cfg.get("bundle_id"):
+        method = f"zsign -b {cfg['bundle_id']}"
+    emit({
+        "ok": True,
+        "ipa": name("ipa"),
+        "cert": name("cert"),
+        "provision": name("provision"),
+        "bundle": cfg.get("bundle_id") or "auto",
+        "method": method,
+    })
+
+
+def main() -> None:
+    global _LINES_MODE, _LINES_COMMAND
+
+    parser = argparse.ArgumentParser(prog="zeroiossideloadctl", description=__doc__)
+    parser.add_argument("--lines", action="store_true",
+                        help="print fixed-width text rows instead of JSON (for the on-device UI)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_sign = sub.add_parser("sign", help="re-sign the configured IPA with zsign")
+    p_sign.set_defaults(func=cmd_sign)
+
+    p_install = sub.add_parser("install", help="install the signed IPA to a connected iPhone")
+    p_install.add_argument("--ipa", help="override the signed IPA path")
+    p_install.set_defaults(func=cmd_install)
+
+    p_status = sub.add_parser("status", help="emit workstation health as JSON")
+    p_status.set_defaults(func=cmd_status)
+
+    p_renew = sub.add_parser("renew", help="scheduled re-sign (used by systemd timer)")
+    p_renew.set_defaults(func=cmd_renew)
+
+    p_config = sub.add_parser("config", help="show the current signing configuration")
+    p_config.set_defaults(func=cmd_config)
+
+    p_list = sub.add_parser("list", help="list .ipa files next to the configured ipa path")
+    p_list.set_defaults(func=cmd_list)
+
+    args = parser.parse_args()
+    _LINES_MODE = args.lines
+    _LINES_COMMAND = args.command
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

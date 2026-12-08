@@ -1,0 +1,35 @@
+#!/bin/sh
+# ZeroiOSSideload postinst — 给 zsign 加可执行位并生成用户配置目录。
+set -e
+
+APP_NAME="zeroiossideload"
+BACKEND_DIR="/usr/share/${APP_NAME}/backend"
+
+if [ -f "${BACKEND_DIR}/zsign/zsign-arm64" ]; then
+    chmod +x "${BACKEND_DIR}/zsign/zsign-arm64" || true
+fi
+if [ -f "${BACKEND_DIR}/zeroiossideloadctl" ]; then
+    chmod +x "${BACKEND_DIR}/zeroiossideloadctl" || true
+fi
+if [ -f "${BACKEND_DIR}/setup.sh" ]; then
+    chmod +x "${BACKEND_DIR}/setup.sh" || true
+fi
+
+# 为实际登录用户准备配置目录（安装时通常是 root 或第一个普通用户）。
+TARGET_USER="${SUDO_USER:-$(id -un)}"
+TARGET_HOME="$(getent passwd "${TARGET_USER}" 2>/dev/null | cut -d: -f6 || true)"
+if [ -n "${TARGET_HOME}" ] && [ -d "${TARGET_HOME}" ]; then
+    mkdir -p "${TARGET_HOME}/.config/${APP_NAME}" || true
+    chown -R "${TARGET_USER}:${TARGET_USER}" "${TARGET_HOME}/.config/${APP_NAME}" 2>/dev/null || true
+fi
+
+# systemd 环境下重载 unit，让续签 timer 可用（未启用，由用户决定）。
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+echo "[${APP_NAME}] installed. Configure ~/.config/${APP_NAME}/sign.json then run:"
+echo "  zeroiossideloadctl status"
+echo "Optional auto-renewal: systemctl --user enable --now ${APP_NAME}-renew.timer"
+
+exit 0
