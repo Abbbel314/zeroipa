@@ -19,11 +19,13 @@
 #include "theme.h"
 #include "toast.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <thread>
 
 #if USE_DESKTOP
 #include "desktop_simulator_frame.h"
@@ -451,6 +453,11 @@ int Application::run() {
     logger::Logger::set_tag("zeroipa");
 
     lv_init();
+    // LVGL's default lv_delay_ms is a busy-spin; give it a real sleep so the
+    // main loop doesn't peg the single-core device at ~100% CPU.
+    lv_delay_set_cb([](uint32_t ms) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    });
 
     AssetManager assets;
     for (const auto& root : assets.roots()) {
