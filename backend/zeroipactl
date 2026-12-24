@@ -86,45 +86,49 @@ def _render_lines(payload: dict) -> list[str]:
     """Fixed-width rows matching the Status screen layout (12 px font)."""
     cmd = _LINES_COMMAND
 
-    def fit(label: str, value: str) -> str:
-        return f"{label:<13}{value}"
+    def disp_width(text: str) -> int:
+        return sum(2 if ord(ch) > 0x2E80 else 1 for ch in text)
+
+    def fit(label: str, value: str, width: int = 14) -> str:
+        # Align by display columns (CJK = 2), not character count.
+        return label + " " * max(1, width - disp_width(label)) + value
 
     if cmd == "status":
-        zsign = payload.get("zsign_version") or ("ready" if payload.get("zsign") else "missing")
-        if payload.get("zsign_version"):
-            zsign = "arm64 ready"
-        usb = "up" if payload.get("usbmuxd") else "off"
-        dev = "none" if not payload.get("devices") else f"{payload['device_count']} connected"
+        zsign = "arm64 就绪" if payload.get("zsign_version") else "未就绪"
+        usb = "已启动" if payload.get("usbmuxd") else "未启动"
+        dev = "无" if not payload.get("devices") else f"{payload['device_count']} 台已连接"
         last = payload.get("last_signed") or "--"
         last = _basename(last) if last != "--" else last
         exp = payload.get("expires") or "--"
         return [
-            fit("zsign", zsign),
-            fit("usbmuxd", usb),
-            fit("device", dev),
-            fit("last sign", last),
-            fit("valid until", exp),
+            fit("签名器", zsign),
+            fit("USB 服务", usb),
+            fit("设备", dev),
+            fit("上次签名", last),
+            fit("有效期至", exp),
         ]
 
     if cmd in ("sign", "renew"):
         name = _basename(payload.get("output", ""))
+        stage = {"done": "完成", "signed-only": "仅签名", "renewed": "已续签"}.get(
+            payload.get("stage", "done"), payload.get("stage", "完成"))
         return [
-            fit("signed", name or "ok"),
-            fit("size", f"{payload.get('size', 0) // 1024} KB"),
-            fit("valid until", payload.get("expires") or "--"),
-            fit("stage", payload.get("stage", "done")),
+            fit("已签名", name or "成功"),
+            fit("大小", f"{payload.get('size', 0) // 1024} KB"),
+            fit("有效期至", payload.get("expires") or "--"),
+            fit("阶段", stage),
         ]
 
     if cmd == "config":
         return [
             fit("IPA", payload.get("ipa", "--")),
-            fit("CERT", payload.get("cert", "--")),
-            fit("PROV", payload.get("provision", "--")),
-            fit("BUNDLE", payload.get("bundle", "auto")),
-            fit("METHOD", payload.get("method", "zsign")),
+            fit("证书", payload.get("cert", "--")),
+            fit("描述文件", payload.get("provision", "--")),
+            fit("包名", payload.get("bundle", "自动")),
+            fit("方式", payload.get("method", "zsign")),
         ]
 
-    return [payload.get("error") or "unknown"]
+    return [payload.get("error") or "未知错误"]
 
 
 def fail(message: str, hint: str | None = None, log: str | None = None, **extra) -> None:
@@ -441,12 +445,12 @@ def collect_ipa_files() -> list[tuple[Path, str, int]]:
 def cmd_list(args) -> None:
     """List .ipa files in ~/ipa and ZeroFilmz-mounted NAS shares."""
     items = collect_ipa_files()
-    rows = [f"dir  ~/ipa + NAS ({len(items)} ipa)"]
+    rows = [f"目录  ~/ipa + NAS ({len(items)} 个)"]
     if items:
         for i, (_path, label, _size) in enumerate(items[:8], 1):
             rows.append(f"{i}  {label[:28]}")
     else:
-        rows.append("(no .ipa; mount NAS in ZeroFilmz)")
+        rows.append("无 IPA；先在 ZeroFilmz 挂载 NAS")
     emit({"ok": True, "rows": rows,
           "dir": str(Path.home() / "ipa"),
           "items": [str(p) for p, _, _ in items],
@@ -459,7 +463,7 @@ def cmd_select(args) -> None:
     idx = int(args.index)
     if not (1 <= idx <= len(items)):
         emit({"ok": False, "error": f"index out of range: {idx}",
-              "rows": ["invalid index"]})
+              "rows": ["序号无效"]})
         return
     path, label, _size = items[idx - 1]
     cfg: dict = {}
@@ -472,7 +476,7 @@ def cmd_select(args) -> None:
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
     emit({"ok": True, "ipa": str(path),
-          "rows": [f"selected  {label[:26]}", "press 5 to sign"]})
+          "rows": [f"已选  {label[:26]}", "按 5 签名"]})
 
 
 def cmd_config(args) -> None:

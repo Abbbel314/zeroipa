@@ -53,7 +53,7 @@ private:
     lv_obj_t* page_badge_{nullptr};
     lv_obj_t* footer_{nullptr};
     std::array<RowWidgets, 5> rows_{};
-    bool chinese_{false};
+    bool chinese_{true};
 };
 
 } // namespace view::widgets

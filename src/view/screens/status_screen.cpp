@@ -37,8 +37,8 @@ void StatusScreen::build_content(lv_obj_t* content) {
     }
 
     auto* hint = lv_label_create(root);
-    lv_label_set_text(hint, result.ok ? "DEL back  |  renew: 6-day timer"
-                                      : "backend error  |  check config");
+    lv_label_set_text(hint, result.ok ? "DEL 返回  |  6 天自动续签"
+                                      : "后端异常  |  检查配置");
     lv_obj_set_style_text_font(hint, font12 ? font12 : &lv_font_montserrat_12, 0);
     reactive::bind_theme(hint, view_model().dark_mode_subject(), reactive::ThemeRole::Text);
 }

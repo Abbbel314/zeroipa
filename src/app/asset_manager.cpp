@@ -13,6 +13,7 @@
 #endif
 
 #include <algorithm>
+#include <cstdlib>
 #include <utility>
 
 #ifndef APP_NAME
@@ -169,8 +170,14 @@ lv_font_t* AssetManager::load_font(const std::filesystem::path& file_name, uint3
 
 lv_font_t* AssetManager::load_standard_font(uint32_t size, StandardFontWeight weight) {
 #if USE_DESKTOP
-    LV_UNUSED(size);
     LV_UNUSED(weight);
+    // Desktop simulator has no system NotoSansCJK; use a Windows CJK font for
+    // preview only (never packaged into the device deb).
+    if (const char* windir = std::getenv("WINDIR")) {
+        if (auto* font = load_font(std::string(windir) + "/Fonts/simhei.ttf", size)) {
+            return font;
+        }
+    }
     return nullptr;
 #else
     const char* path = weight == StandardFontWeight::Regular

@@ -34,7 +34,7 @@ private:
     lv_obj_t* footer_{nullptr};
     int cursor_{0};
     int top_{0};
-    static constexpr int kVisibleRows = 5;
+    static constexpr int kVisibleRows = 4;
 };
 
 } // namespace screen

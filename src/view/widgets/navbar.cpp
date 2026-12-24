@@ -27,10 +27,14 @@ struct ShortcutSpec {
     const char* action;
 };
 
-constexpr std::array<ShortcutSpec, 3> kButterShortcuts = {{
-    {"DEL", "Home"},
-    {"7", "Guide"},
-    {"H ESC", "Exit"},
+/* 5 columns aligned to physical keys 4/5/6/7/8 (64px each on 320px LCD).
+ * Unused columns stay empty so "7 帮助" sits right above the 7 key. */
+constexpr std::array<ShortcutSpec, 5> kButterShortcuts = {{
+    {"DEL", "返回"},
+    {"", ""},
+    {"", ""},
+    {"7", "帮助"},
+    {"ESC", "退出"},
 }};
 
 } // namespace
@@ -84,23 +88,23 @@ void NavBar::create_shortcut_hints() {
     lv_obj_set_size(shortcut_bar_, LV_PCT(100), LV_PCT(100));
     lv_obj_set_flex_flow(shortcut_bar_, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(shortcut_bar_, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(shortcut_bar_, 10, 0);
+    lv_obj_set_style_pad_hor(shortcut_bar_, 0, 0);
     lv_obj_clear_flag(shortcut_bar_, LV_OBJ_FLAG_SCROLLABLE);
 
-    const lv_font_t* key_font = assets_.load_standard_font(14);
+    const lv_font_t* key_font = assets_.load_standard_font(12);
     if (!key_font) {
-        key_font = &lv_font_montserrat_14;
+        key_font = assets_.load_standard_font(12);
     }
-    const lv_font_t* text_font = assets_.load_standard_font(14, app::StandardFontWeight::Regular);
-    if (!text_font) {
-        text_font = &lv_font_montserrat_14;
+    if (!key_font) {
+        key_font = &lv_font_montserrat_12;
     }
+    const lv_font_t* text_font = key_font;
 
     for (size_t index = 0; index < kButterShortcuts.size(); ++index) {
         const auto& shortcut = kButterShortcuts[index];
         auto* item = lv_obj_create(shortcut_bar_);
         lv_obj_remove_style_all(item);
-        lv_obj_set_size(item, LV_SIZE_CONTENT, LV_PCT(100));
+        lv_obj_set_size(item, 64, LV_PCT(100));
         lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(item, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(item, 3, 0);

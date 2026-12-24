@@ -137,9 +137,9 @@ const char* toggle_theme_callback(void* user_data) {
     }
 
     if (ctx->appearance == "auto") {
-        return "Follow machine";
+        return "跟随机器";
     }
-    return ctx->appearance == "dark" ? "Dark" : "Light";
+    return ctx->appearance == "dark" ? "深色" : "浅色";
 }
 
 class ShortcutController {
@@ -184,7 +184,7 @@ private:
             if (!long_pressed && toggle_theme_ && toggle_theme_data_) {
                 toast_->hide();
                 const char* label = toggle_theme_(toggle_theme_data_);
-                toast_->show(std::string("Appearance: ") + (label ? label : ""),
+                toast_->show(std::string("外观：") + (label ? label : ""),
                              view::widgets::ToastTone::Default,
                              2200);
             }
@@ -196,7 +196,7 @@ private:
                 const auto result = platform::screenshot::capture_active_screen();
                 if (result.success) {
                     LOG_INFO("screenshot saved: {}", result.path);
-                    toast_->show_highlighted("Saved to ",
+                    toast_->show_highlighted("已保存：",
                                              result.path,
                                              "",
                                              view::widgets::ToastTone::Success,
@@ -205,7 +205,7 @@ private:
                 }
                 else {
                     LOG_WARN("screenshot failed: {}", result.error);
-                    toast_->show("Screenshot failed: " + result.error,
+                    toast_->show("截图失败：" + result.error,
                                  view::widgets::ToastTone::Error,
                                  3200);
                 }
@@ -228,7 +228,8 @@ private:
         }
 
         if (help_popup_->visible()) {
-            if ((key == LV_KEY_ESC || key == LV_KEY_DEL || key == LV_KEY_BACKSPACE) && !long_pressed) {
+            if ((key == LV_KEY_ESC || key == LV_KEY_DEL || key == LV_KEY_BACKSPACE || key == ' ') &&
+                !long_pressed) {
                 help_popup_->hide();
             }
             return true;
@@ -265,8 +266,8 @@ private:
             return true;
         }
 
-        // DEL (and BACKSPACE, which the on-screen DEL key emits without Fn) returns to home.
-        const bool is_back_key = key == LV_KEY_DEL || key == LV_KEY_BACKSPACE;
+        // DEL / BACKSPACE / SPACE all act as "back" (space is easy to hit on the small keypad).
+        const bool is_back_key = key == LV_KEY_DEL || key == LV_KEY_BACKSPACE || key == ' ';
         if (is_back_key && !long_pressed) {
             if (view_model_.current_page() != model::AppPage::Home) {
                 toast_->hide();
@@ -290,7 +291,7 @@ private:
             view_model_.show_home_page();
         }
         else {
-            toast_->show_highlighted("Hold ", "ESC", " to exit",
+            toast_->show_highlighted("长按 ", "ESC", " 退出",
                                      view::widgets::ToastTone::Warning, 1600);
         }
         return true;
@@ -365,7 +366,7 @@ private:
                                                   : static_cast<float>(elapsed_ms) / total_ms;
         const float remain = total_ms > elapsed_ms ? (total_ms - elapsed_ms) / 1000.0f : 0.0f;
         char text[48];
-        std::snprintf(text, sizeof(text), "Hold to exit %.1fs", remain);
+        std::snprintf(text, sizeof(text), "长按退出 %.1fs", remain);
         lv_label_set_text(hold_label_, text);
         lv_obj_set_width(hold_fill_,
                          static_cast<int32_t>(lv_obj_get_width(hold_track_) * frac));

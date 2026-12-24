@@ -20,10 +20,10 @@ struct HomeTile {
 };
 
 constexpr HomeTile kTiles[] = {
-    {"\uE2D6", "IPA"},          // key -> IPA
-    {"\uE40C", "Sign"},         // shield-check -> sign config
-    {"\uE2C8", "Status"},       // contacts -> status
-    {"\uE2CE", "Help"},         // info -> tutorial
+    {"\uE2D6", "IPA"},          // key 4 -> IPA 列表
+    {"\uE40C", "签名"},         // key 5 -> 签名配置
+    {"\uE2C8", "状态"},         // key 6 -> 状态
+    {"\uE2CE", "帮助"},         // key 7 -> 教程
 };
 
 constexpr size_t kTileCount = sizeof(kTiles) / sizeof(kTiles[0]);

@@ -13,7 +13,7 @@ const char* BaseModel::app_title() const {
 }
 
 const char* BaseModel::greeting() const {
-    return "Sideload station ready";
+    return "侧载工作站就绪";
 }
 
 bool BaseModel::dark_mode() const {
