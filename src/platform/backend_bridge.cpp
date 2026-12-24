@@ -83,7 +83,7 @@ CommandResult run_lines(const std::string& args) {
     result.lines = mock_lines(args);
     return result;
 #else
-    const std::string command = std::string(kCliName) + " " + args + " --lines 2>&1";
+    const std::string command = std::string(kCliName) + " --lines " + args + " 2>&1";
     FILE* pipe = popen(command.c_str(), "r");
     if (!pipe) {
         std::fprintf(stderr, "[backend] popen failed: %s\n", command.c_str());
