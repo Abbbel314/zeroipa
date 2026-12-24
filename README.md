@@ -104,9 +104,9 @@ Common CMake cache options:
 | Option | Default | Description |
 | --- | --- | --- |
 | `USE_DESKTOP` | `ON` | Build SDL desktop simulator when `ON`; build embedded Linux target when `OFF`. |
-| `APP_NAME` | `zeroiossideload` | Application name used by installed asset lookup. |
+| `APP_NAME` | `zeroipa` | Application name used by installed asset lookup. |
 | `APP_ASSETS_ROOT` | empty | Optional runtime asset root. Expected layout includes `fonts/`, `images/`, etc. |
-| `APP_CONFIG_FILE` | platform default | Optional config path. Defaults to `config/zeroiossideload.conf` for desktop builds and `/etc/zeroiossideload.conf` for device builds. |
+| `APP_CONFIG_FILE` | platform default | Optional config path. Defaults to `config/zeroipa.conf` for desktop builds and `/etc/zeroipa.conf` for device builds. |
 | `APP_KEY_INPUT_DEVICE` | empty | Optional Linux evdev device path, e.g. `/dev/input/event0`. Empty means auto-scan `/dev/input/event*`. |
 | `APP_FRAMEBUFFER_DEVICE` | `/dev/fb0` | Linux framebuffer device used by embedded builds when `APP_USE_DRM=OFF`. |
 | `APP_USE_DRM` | `OFF` | Use LVGL's Linux DRM/KMS backend instead of fbdev for embedded builds. |
@@ -119,7 +119,7 @@ Asset lookup order:
 2. source-tree `assets/` for development
 3. `/usr/share/<APP_NAME>/` for installed deployments
 
-Theme startup behavior is configured in `config/zeroiossideload.conf`:
+Theme startup behavior is configured in `config/zeroipa.conf`:
 
 ```ini
 [application]
@@ -127,9 +127,9 @@ dark_mode=yes
 ```
 
 Set `dark_mode` to `yes` or `no`. The parser also accepts `true`/`false` and `1`/`0`.
-Installed device builds use `/etc/zeroiossideload.conf` as the system default. Changing the theme
+Installed device builds use `/etc/zeroipa.conf` as the system default. Changing the theme
 from the navigation bar (keyboard shortcut `6`) writes a per-user override to
-`$XDG_CONFIG_HOME/zeroiossideload/zeroiossideload.conf`, or `~/.config/zeroiossideload/zeroiossideload.conf`
+`$XDG_CONFIG_HOME/zeroipa/zeroipa.conf`, or `~/.config/zeroipa/zeroipa.conf`
 when `XDG_CONFIG_HOME` is not set. The per-user file takes precedence on the next launch.
 
 ## Desktop Builds
@@ -190,9 +190,9 @@ cmake --build --preset linux-x86-64-dbg
 Run:
 
 ```shell
-./build/linux-x86-64/Debug/zeroiossideload
+./build/linux-x86-64/Debug/zeroipa
 # or launch release build
-# ./build/linux-x86-64/Release/zeroiossideload
+# ./build/linux-x86-64/Release/zeroipa
 ```
 
 ### macOS Desktop
@@ -235,9 +235,9 @@ cmake --build --preset darwin-arm64-dbg
 Run:
 
 ```shell
-./build/darwin-arm64/Debug/zeroiossideload
+./build/darwin-arm64/Debug/zeroipa
 # or launch release build
-# ./build/darwin-arm64/Release/zeroiossideload
+# ./build/darwin-arm64/Release/zeroipa
 ```
 
 For Intel macOS, use the `darwin-x86-64` configure preset and matching build preset:
@@ -247,9 +247,9 @@ cmake --preset darwin-x86-64
 cmake --build --preset darwin-x86-64-dbg
 # alternatively, you can run release build
 # cmake --build --preset darwin-x86-64-rel
-./build/darwin-x86-64/Debug/zeroiossideload
+./build/darwin-x86-64/Debug/zeroipa
 # or launch release build
-# ./build/darwin-x86-64/Release/zeroiossideload
+# ./build/darwin-x86-64/Release/zeroipa
 ```
 
 ### Windows Desktop
@@ -315,11 +315,11 @@ Configure and build with MSVC:
 ```powershell
 cmake --preset win32-msvc
 cmake --build --preset win32-msvc-dbg
-.\build\msvc\Debug\zeroiossideload.exe
+.\build\msvc\Debug\zeroipa.exe
 
 # alternatively for release build
 # cmake --build --preset win32-msvc-rel
-# .\build\msvc\Release\zeroiossideload.exe
+# .\build\msvc\Release\zeroipa.exe
 ```
 
 Configure and build with MinGW-w64:
@@ -344,11 +344,11 @@ Configure and build with MinGW-w64:
 ```powershell
 cmake --preset win32-mingw64
 cmake --build --preset win32-mingw64-dbg
-.\build\mingw64\Debug\zeroiossideload.exe
+.\build\mingw64\Debug\zeroipa.exe
 
 # alternatively for release build
 # cmake --build --preset win32-mingw64-rel
-#.\build\mingw64\Release\zeroiossideload.exe
+#.\build\mingw64\Release\zeroipa.exe
 ```
 > [!NOTE]
 > `VCPKG` will handle the dependencies during CMake configuration process automatically, 
@@ -402,7 +402,7 @@ By default, the debian package is copied to '$HOME' folder, normally it's under 
 On your device, install the copied package with `apt` and replace the package file name with the one you copied:
 
 ```shell
-sudo apt install --no-install-recommends ./ZeroZeroiOSSideload_0.2.1_rev1_arm64.deb
+sudo apt install --no-install-recommends ./ZeroZeroIPA_0.2.1_rev1_arm64.deb
 ```
 
 
@@ -478,20 +478,20 @@ Debian packages are produced with CPack and written to `dist/`. The package file
 Default example:
 
 ```text
-dist/ZeroZeroiOSSideload_0.2.1_rev1_arm64.deb
+dist/ZeroZeroIPA_0.2.1_rev1_arm64.deb
 ```
 
 Package layout:
 
 | Path | Content |
 | --- | --- |
-| `/usr/bin/zeroiossideload` | Application executable. |
-| `/etc/zeroiossideload.conf` | System-default application settings, including the startup theme. |
-| `/usr/share/zeroiossideload/` | Runtime assets: fonts, images, audio. |
-| `/usr/share/APPLaunch/applications/zeroiossideload.desktop` | APPLaunch launcher entry. |
+| `/usr/bin/zeroipa` | Application executable. |
+| `/etc/zeroipa.conf` | System-default application settings, including the startup theme. |
+| `/usr/share/zeroipa/` | Runtime assets: fonts, images, audio. |
+| `/usr/share/APPLaunch/applications/zeroipa.desktop` | APPLaunch launcher entry. |
 | `/usr/share/APPLaunch/share/images/template*.png` | APPLaunch launcher icons/fallbacks. |
-| `/usr/lib/systemd/system/zeroiossideload.service` | Optional systemd service for embedded autostart. |
-| `/usr/share/doc/zeroiossideload/` | README and third-party asset license notes. |
+| `/usr/lib/systemd/system/zeroipa.service` | Optional systemd service for embedded autostart. |
+| `/usr/share/doc/zeroipa/` | README and third-party asset license notes. |
 
 Build and package:
 

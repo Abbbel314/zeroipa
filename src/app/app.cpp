@@ -10,6 +10,7 @@
 #include "asset_manager.h"
 #include "backend_bridge.h"
 #include "help_popup.h"
+#include "butter_screen.h"
 #include "logger.h"
 #include "linux_input.h"
 #include "screenshot_service.h"
@@ -18,6 +19,7 @@
 #include "theme.h"
 #include "toast.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -83,13 +85,13 @@ std::string writable_config_path() {
     if (const char* xdg_config_home = std::getenv("XDG_CONFIG_HOME")) {
         const std::filesystem::path root(xdg_config_home);
         if (!root.empty() && root.is_absolute()) {
-            return (root / "zeroiossideload" / "zeroiossideload.conf").string();
+            return (root / "zeroipa" / "zeroipa.conf").string();
         }
     }
     if (const char* home = std::getenv("HOME")) {
         const std::filesystem::path root(home);
         if (!root.empty() && root.is_absolute()) {
-            return (root / ".config" / "zeroiossideload" / "zeroiossideload.conf").string();
+            return (root / ".config" / "zeroipa" / "zeroipa.conf").string();
         }
     }
     return APP_CONFIG_FILE;
@@ -158,14 +160,21 @@ public:
                                                  help_popup_.get());
         platform::set_global_key_listener(global_key_listener, this);
         platform::set_key_release_listener(key_release_listener, this);
+        platform::set_hold_progress_listener(hold_progress_listener, this);
+        build_hold_banner(assets);
     }
 
     ~ShortcutController() {
         if (help_observer_) {
             lv_observer_remove(help_observer_);
         }
+        platform::clear_hold_progress_listener(hold_progress_listener, this);
         platform::clear_key_release_listener(key_release_listener, this);
         platform::clear_global_key_listener(global_key_listener, this);
+        if (hold_banner_) {
+            lv_obj_delete(hold_banner_);
+            hold_banner_ = nullptr;
+        }
     }
 
 private:
@@ -235,6 +244,12 @@ private:
             }
         }
 
+        // IPA list page: Z/C or arrows move the cursor, ENTER selects the IPA.
+        if (!long_pressed && view_model_.current_page() == model::AppPage::IpaList &&
+            screen::ButterScreen::handle_active_key(key)) {
+            return true;
+        }
+
         // ENTER on the Sign page runs the signing backend.
         if (key == LV_KEY_ENTER && !long_pressed &&
             view_model_.current_page() == model::AppPage::Sign) {
@@ -265,36 +280,97 @@ private:
             return false;
         }
 
+        // 对齐 ZeroFilmz：任何页面长按 ESC 2 秒直接退出，按住时显示倒计时
         if (long_pressed) {
-            if (exit_armed_) {
-                toast_->hide();
-                view_model_.request_quit();
-            }
+            hide_hold_banner();
+            toast_->hide();
+            view_model_.request_quit();
         }
         else if (view_model_.current_page() != model::AppPage::Home) {
             view_model_.show_home_page();
         }
         else {
-            exit_key_pressed_ = key;
-            exit_armed_ = true;
-            toast_->show_persistent_highlighted("Hold ",
-                                                "ESC",
-                                                " to exit",
-                                                view::widgets::ToastTone::Warning);
+            toast_->show_highlighted("Hold ", "ESC", " to exit",
+                                     view::widgets::ToastTone::Warning, 1600);
         }
         return true;
     }
 
     void handle_release(uint32_t key) {
-        if (key != exit_key_pressed_) {
+        if (key == LV_KEY_ESC) {
+            hide_hold_banner();
+        }
+    }
+
+    // 顶部居中胶囊 + 进度条，与 ZeroFilmz 的 hold_banner 同款
+    void build_hold_banner(AssetManager& assets) {
+        constexpr int32_t kBannerW = 200;
+        constexpr int32_t kBannerH = 28;
+        constexpr int32_t kTrackW = 176;
+
+        hold_banner_ = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(hold_banner_);
+        lv_obj_set_size(hold_banner_, kBannerW, kBannerH);
+        lv_obj_align(hold_banner_, LV_ALIGN_TOP_MID, 0, 34);   // BODY_Y + 4
+        lv_obj_set_style_radius(hold_banner_, 10, 0);
+        lv_obj_set_style_border_width(hold_banner_, 1, 0);
+        lv_obj_clear_flag(hold_banner_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(hold_banner_, LV_OBJ_FLAG_CLICKABLE);
+
+        hold_label_ = lv_label_create(hold_banner_);
+        lv_obj_set_style_text_align(hold_label_, LV_TEXT_ALIGN_CENTER, 0);
+        hold_font_ = assets.load_standard_font(11);
+        if (hold_font_) {
+            lv_obj_set_style_text_font(hold_label_, hold_font_, 0);
+        }
+        lv_obj_align(hold_label_, LV_ALIGN_TOP_MID, 0, 4);
+
+        hold_track_ = lv_obj_create(hold_banner_);
+        lv_obj_remove_style_all(hold_track_);
+        lv_obj_set_size(hold_track_, kTrackW, 3);
+        lv_obj_align(hold_track_, LV_ALIGN_BOTTOM_MID, 0, -4);
+        lv_obj_set_style_radius(hold_track_, 1, 0);
+        lv_obj_clear_flag(hold_track_, LV_OBJ_FLAG_SCROLLABLE);
+
+        hold_fill_ = lv_obj_create(hold_track_);
+        lv_obj_remove_style_all(hold_fill_);
+        lv_obj_set_size(hold_fill_, 0, 3);
+        lv_obj_set_style_radius(hold_fill_, 1, 0);
+        lv_obj_clear_flag(hold_fill_, LV_OBJ_FLAG_SCROLLABLE);
+        hide_hold_banner();
+    }
+
+    void hide_hold_banner() {
+        if (hold_banner_) {
+            lv_obj_add_flag(hold_banner_, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+    void update_hold_banner(uint32_t elapsed_ms, uint32_t total_ms) {
+        if (!hold_banner_ || !hold_label_ || !hold_fill_ || !hold_track_) {
             return;
         }
-
-        if (exit_armed_) {
-            toast_->hide();
+        if (elapsed_ms < 250) {   // 免得轻按闪一下
+            hide_hold_banner();
+            return;
         }
-        exit_key_pressed_ = 0;
-        exit_armed_ = false;
+        const auto colors = view::palette(view_model_.is_dark_mode());
+        lv_obj_set_style_bg_color(hold_banner_, colors.surface, 0);
+        lv_obj_set_style_border_color(hold_banner_, colors.border, 0);
+        lv_obj_set_style_text_color(hold_label_, colors.text, 0);
+        lv_obj_set_style_bg_color(hold_track_, colors.button, 0);
+        lv_obj_set_style_bg_color(hold_fill_, colors.primary, 0);
+
+        const float frac = elapsed_ms >= total_ms ? 1.0f
+                                                  : static_cast<float>(elapsed_ms) / total_ms;
+        const float remain = total_ms > elapsed_ms ? (total_ms - elapsed_ms) / 1000.0f : 0.0f;
+        char text[48];
+        std::snprintf(text, sizeof(text), "Hold to exit %.1fs", remain);
+        lv_label_set_text(hold_label_, text);
+        lv_obj_set_width(hold_fill_,
+                         static_cast<int32_t>(lv_obj_get_width(hold_track_) * frac));
+        lv_obj_remove_flag(hold_banner_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(hold_banner_);
     }
 
     static bool global_key_listener(uint32_t key,
@@ -312,14 +388,27 @@ private:
         }
     }
 
+    static void hold_progress_listener(uint32_t key,
+                                       uint32_t elapsed_ms,
+                                       uint32_t total_ms,
+                                       void* user_data) {
+        auto* controller = static_cast<ShortcutController*>(user_data);
+        if (controller && key == LV_KEY_ESC) {
+            controller->update_hold_banner(elapsed_ms, total_ms);
+        }
+    }
+
     viewmodel::BaseViewModel& view_model_;
     ThemeToggleHandler toggle_theme_;
     void* toggle_theme_data_;
     std::unique_ptr<view::widgets::Toast> toast_;
     std::unique_ptr<view::widgets::HelpPopup> help_popup_;
     lv_observer_t* help_observer_{nullptr};
-    uint32_t exit_key_pressed_{0};
-    bool exit_armed_{false};
+    lv_obj_t* hold_banner_{nullptr};
+    lv_obj_t* hold_label_{nullptr};
+    lv_obj_t* hold_track_{nullptr};
+    lv_obj_t* hold_fill_{nullptr};
+    const lv_font_t* hold_font_{nullptr};
 };
 
 #if !USE_DESKTOP
@@ -358,7 +447,7 @@ lv_display_t* init_device_display() {
 
 int Application::run() {
     logger::Logger::init();
-    logger::Logger::set_tag("zeroiossideload");
+    logger::Logger::set_tag("zeroipa");
 
     lv_init();
 

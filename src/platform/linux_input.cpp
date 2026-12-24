@@ -35,8 +35,11 @@ KeyReleaseListener key_release_listener = nullptr;
 void* key_release_listener_user_data = nullptr;
 GlobalKeyListener global_key_listener = nullptr;
 void* global_key_listener_user_data = nullptr;
+HoldProgressListener hold_progress_listener = nullptr;
+void* hold_progress_listener_user_data = nullptr;
 
 constexpr uint32_t kLongPressMs = 700;
+constexpr uint32_t kEscHoldMs = 2000;   // 对齐 ZeroFilmz：长按 ESC 2 秒退出
 
 #if !USE_DESKTOP
 struct EvdevKeypad {
@@ -104,7 +107,15 @@ bool emit_global_key(uint32_t key, bool long_pressed) {
 }
 
 void long_press_timer_cb(lv_timer_t*) {
-    if (!pressed_key || long_press_sent || lv_tick_elaps(press_started_at) < kLongPressMs) {
+    if (!pressed_key || long_press_sent) {
+        return;
+    }
+    const uint32_t total_ms = pressed_key == LV_KEY_ESC ? kEscHoldMs : kLongPressMs;
+    const uint32_t elapsed_ms = lv_tick_elaps(press_started_at);
+    if (hold_progress_listener) {
+        hold_progress_listener(pressed_key, elapsed_ms, total_ms, hold_progress_listener_user_data);
+    }
+    if (elapsed_ms < total_ms) {
         return;
     }
 
@@ -418,6 +429,18 @@ void clear_global_key_listener(GlobalKeyListener listener, void* user_data) {
     if (global_key_listener == listener && global_key_listener_user_data == user_data) {
         global_key_listener = nullptr;
         global_key_listener_user_data = nullptr;
+    }
+}
+
+void set_hold_progress_listener(HoldProgressListener listener, void* user_data) {
+    hold_progress_listener = listener;
+    hold_progress_listener_user_data = user_data;
+}
+
+void clear_hold_progress_listener(HoldProgressListener listener, void* user_data) {
+    if (hold_progress_listener == listener && hold_progress_listener_user_data == user_data) {
+        hold_progress_listener = nullptr;
+        hold_progress_listener_user_data = nullptr;
     }
 }
 

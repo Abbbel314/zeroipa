@@ -1,5 +1,5 @@
 [Unit]
-Description=Run ZeroiOSSideload renewal every 6 days (free Apple ID cert = 7 days)
+Description=Run ZeroIPA renewal every 6 days (free Apple ID cert = 7 days)
 
 [Timer]
 # 首次开机 5 分钟后跑一次，之后每 6 天一次（给 7 天证书留 1 天缓冲）。
@@ -7,7 +7,7 @@ OnBootSec=5min
 OnUnitActiveSec=6d
 Persistent=true
 RandomizedDelaySec=30min
-Unit=zeroiossideload-renew.service
+Unit=zeroipa-renew.service
 
 [Install]
 WantedBy=timers.target

@@ -1,9 +1,8 @@
 {
-  "app_name": "ZeroiOSSideload",
-  "package_name": "zeroiossideload",
+  "app_name": "ZeroIPA",
+  "package_name": "zeroipa",
   "version": "0.1.0",
   "description": "Portable iOS IPA signing and sideloading station for CardputerZero",
-
   "store": {
     "summary": "Sign and install IPA files over USB on the go",
     "description": "A compact companion for iOS sideloading. Manages IPA files, p12 certificates and provisioning profiles, signs with zsign on-device (arm64), and installs to iPhone via libimobiledevice over USB. Includes a 7-day renewal reminder for free Apple ID certificates.",
@@ -13,16 +12,24 @@
         "description": "在 CardputerZero 上管理 IPA、p12 证书与描述文件，用 zsign 在设备端完成 arm64 签名，通过 libimobiledevice 经 USB 安装到 iPhone，并提供免费 Apple ID 七天证书续签提醒。"
       }
     },
-    "categories": ["Development", "System"],
-    "screenshots": [
-      "screenshot/app-simulator-dark-darwin.png",
-      "screenshot/app-simulator-light-darwin.png"
+    "categories": [
+      "Development",
+      "System Tools"
     ],
-    "icon": "assets/images/zeroiossideload.png",
+    "screenshots": [
+      "assets/images/screenshot01.png",
+      "assets/images/screenshot02.png",
+      "assets/images/screenshot03.png",
+      "assets/images/screenshot04.png"
+    ],
+    "icon": "packaging/icon.png",
     "license": "MIT",
-    "source_repo": "https://github.com/Abbbel314/zeroiossideload",
-    "author": { "github": "Abbbel314", "display_name": "abbbel" },
-    "share_code": "IOSL",
+    "source_repo": "https://github.com/Abbbel314/zeroipa",
+    "author": {
+      "github": "Abbbel314",
+      "display_name": "abbbel"
+    },
+    "share_code": "ZIPA",
     "permissions": {
       "camera": false,
       "microphone": false,

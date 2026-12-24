@@ -22,7 +22,7 @@ constexpr const char* ICON_SQUARE_ARROW_RIGHT = "\uE076";
 constexpr const char* ICON_MINUS              = "\uE32A";
 constexpr const char* ICON_PLUS               = "\uE3D4";
 constexpr const char* ICON_INFO               = "\uE2CE";
-// ZeroiOSSideload 专属图标（Phosphor-Fill，码位经逐字大图确认）
+// ZeroIPA 专属图标（Phosphor-Fill，码位经逐字大图确认）
 constexpr const char* ICON_CONTACTS          = "\uE2C8";  // 联系人卡（IPA 列表）
 constexpr const char* ICON_KEY               = "\uE2D6";  // 钥匙（签名配置）
 constexpr const char* ICON_SHIELD_CHECK      = "\uE40C";  // 盾牌勾（状态）

@@ -1,5 +1,5 @@
 /*
- * ZeroiOSSideload - Sign configuration screen
+ * ZeroIPA - Sign configuration screen
  * SPDX-License-Identifier: MIT
  */
 
@@ -38,7 +38,7 @@ void SignScreen::build_content(lv_obj_t* content) {
 
     auto* hint = lv_label_create(root);
     lv_label_set_text(hint, result.ok ? "ENTER sign  |  DEL back"
-                                      : "no config  |  see ~/.config/zeroiossideload");
+                                      : "no config  |  see ~/.config/zeroipa");
     lv_obj_set_style_text_font(hint, font12 ? font12 : &lv_font_montserrat_12, 0);
     reactive::bind_theme(hint, view_model().dark_mode_subject(), reactive::ThemeRole::Text);
 }

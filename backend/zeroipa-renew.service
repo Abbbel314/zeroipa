@@ -1,13 +1,13 @@
 [Unit]
-Description=ZeroiOSSideload 7-day certificate renewal
-Documentation=file:///usr/share/doc/zeroiossideload/PROJECT-NOTES.md
+Description=ZeroIPA 7-day certificate renewal
+Documentation=file:///usr/share/doc/zeroipa/PROJECT-NOTES.md
 After=network-online.target
 
 [Service]
 Type=oneshot
 # 免费 Apple ID 证书 7 天到期，每 6 天重签一次留一天缓冲。
 # 用 --user 版本时把下面的 %h 换成实际路径；系统级请改成 root 或指定用户。
-ExecStart=/usr/bin/zeroiossideloadctl renew
+ExecStart=/usr/bin/zeroipactl renew
 Nice=10
 IOSchedulingClass=idle
 # 失败不算致命：设备没插时只签名不装机，属于正常情况。

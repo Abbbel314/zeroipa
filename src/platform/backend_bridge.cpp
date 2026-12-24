@@ -1,5 +1,5 @@
 /*
- * ZeroiOSSideload - backend bridge implementation
+ * ZeroIPA - backend bridge implementation
  *
  * SPDX-License-Identifier: MIT
  */
@@ -19,7 +19,7 @@
 namespace backend {
 namespace {
 
-constexpr const char* kCliName = "zeroiossideloadctl";
+constexpr const char* kCliName = "zeroipactl";
 
 #if USE_DESKTOP
 /* Desktop simulator has no zsign/usbmuxd, so show representative mock rows. */
@@ -35,11 +35,14 @@ std::vector<std::string> mock_lines(const std::string& args) {
     }
     if (args.rfind("list", 0) == 0) {
         return {
-            "dir  ~/ipa",
+            "dir  ~/ipa + NAS (4 ipa)",
             "1  Kumone.ipa",
-            "2  iTorrent.ipa",
-            "3  LiveContainer.ipa",
+            "2  [Nas] iTorrent.ipa",
+            "3  [Nas] LiveContainer.ipa",
         };
+    }
+    if (args.rfind("select", 0) == 0) {
+        return {"selected  Kumone.ipa", "press 5 to sign"};
     }
     if (args.rfind("config", 0) == 0) {
         return {
@@ -117,6 +120,9 @@ CommandResult run_lines(const std::string& args) {
 CommandResult status()  { return run_lines("status"); }
 CommandResult config()  { return run_lines("config"); }
 CommandResult list_ipas() { return run_lines("list"); }
+CommandResult select_ipa(int index) {
+    return run_lines("select " + std::to_string(index));
+}
 CommandResult sign()    { return run_lines("sign"); }
 CommandResult install() { return run_lines("install"); }
 

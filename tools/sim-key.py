@@ -17,14 +17,14 @@
 有效果就看屏幕，别指望自动截图：PrintWindow 抓不到 SDL 的 D3D 表面（全黑），
 ImageGrab 在 125% 缩放显示器上又容易错位。要留证据就让程序自己打日志。
 
-前提：模拟器已在跑（窗口标题 `ZeroiOSSideload Simulator`）。
+前提：模拟器已在跑（窗口标题 `ZeroIPA Simulator`）。
 """
 import ctypes
 import sys
 import time
 from ctypes import wintypes
 
-WINDOW_TITLE = "ZeroiOSSideload Simulator"
+WINDOW_TITLE = "ZeroIPA Simulator"
 SCREEN_X, SCREEN_Y = 155, 21      # 屏幕在客户区里的偏移（desktop_simulator_frame.h 的 kScreenX/Y）
 SCREEN_W, SCREEN_H = 320, 170
 

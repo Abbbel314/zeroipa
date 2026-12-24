@@ -64,6 +64,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: zeroiossideload-deb
+          name: zeroipa-deb
           path: out/*.deb
           if-no-files-found: error

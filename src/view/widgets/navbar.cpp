@@ -145,7 +145,7 @@ void NavBar::update_icon_buttons() {
     const bool is_butter_page = view_model_.current_page() != model::AppPage::Home;
     const bool is_dark_mode = view_model_.is_dark_mode();
     const auto colors = view::palette(is_dark_mode);
-    /* ZeroiOSSideload nav icons, left-to-right keyed 4/5/6/7/8:
+    /* ZeroIPA nav icons, left-to-right keyed 4/5/6/7/8:
      * [4 IPA/key] [5 Sign/shield] [6 Status/contacts] [7 Help/info] [8 empty]. */
     const std::array<IconSpec, 5> apple_icons = {{
         {ICON_KEY, show_ipa_list_cb},

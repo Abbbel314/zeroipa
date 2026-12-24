@@ -9,7 +9,7 @@
 namespace model {
 
 const char* BaseModel::app_title() const {
-    return "ZeroiOSSideload";
+    return "ZeroIPA";
 }
 
 const char* BaseModel::greeting() const {

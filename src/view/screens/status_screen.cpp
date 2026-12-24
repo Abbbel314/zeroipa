@@ -1,5 +1,5 @@
 /*
- * ZeroiOSSideload - Status screen
+ * ZeroIPA - Status screen
  * SPDX-License-Identifier: MIT
  */
 

@@ -1,5 +1,5 @@
 /*
- * ZeroiOSSideload - Home screen
+ * ZeroIPA - Home screen
  * SPDX-License-Identifier: MIT
  */
 

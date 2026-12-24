@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ZeroiOSSideload backend CLI.
+ZeroIPA backend CLI.
 
 Sub-commands:
   sign    重签 IPA（调用随包分发的 zsign-arm64）
@@ -25,8 +25,10 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-APP_NAME = "zeroiossideload"
-BACKEND_DIR = Path(os.environ.get("ZEROIOS_BACKEND_DIR", Path(__file__).resolve().parent))
+APP_NAME = "zeroipa"
+BACKEND_DIR = Path(os.environ.get("ZEROIPA_BACKEND_DIR",
+                                  os.environ.get("ZEROIOS_BACKEND_DIR",
+                                                 Path(__file__).resolve().parent)))
 ZSIGN = BACKEND_DIR / "zsign" / "zsign-arm64"
 CONFIG_PATH = Path.home() / ".config" / APP_NAME / "sign.json"
 DEFAULT_OUT_DIR = Path.home() / "ipa" / "signed"
@@ -364,8 +366,22 @@ def _write_config(cfg: dict) -> None:
 # entry point
 # --------------------------------------------------------------------------- #
 
-def cmd_list(args) -> None:
-    """List .ipa files in the configured input directory."""
+def _safe_share_name(raw: str) -> str:
+    """Same rule as ZeroFilmz fm/smb.py::_safe_name."""
+    import re
+    name = (raw or "").strip().replace("/", "_").replace("\\", "_").replace(":", "_")
+    name = re.sub(r"[\x00-\x1f]", "", name).strip(" .")
+    return name[:40] or "nas"
+
+
+def collect_ipa_files() -> list[tuple[Path, str, int]]:
+    """Collect .ipa from ~/ipa and from NAS shares already mounted by ZeroFilmz.
+
+    ZeroFilmz stores its shares in ~/.config/zerofilmz/shares.json and mounts them
+    under ~/nas/<share name> via its own sudo helper. We only read those mounts —
+    no new root helper, no credentials copied, and large IPA files stay on the NAS
+    until zsign produces a signed copy locally.
+    """
     cfg: dict = {}
     if CONFIG_PATH.is_file():
         try:
@@ -374,20 +390,84 @@ def cmd_list(args) -> None:
             cfg = {}
 
     ipa_cfg = cfg.get("ipa", "")
-    base = Path(ipa_cfg).parent if ipa_cfg else (Path.home() / "ipa")
+    local_base = Path(ipa_cfg).parent if ipa_cfg else (Path.home() / "ipa")
+    roots: list[tuple[str, Path]] = [("", local_base)]
 
-    items: list[str] = []
-    if base.is_dir():
-        items = sorted(p.name for p in base.glob("*.ipa") if p.is_file())
+    shares_file = Path.home() / ".config" / "zerofilmz" / "shares.json"
+    if shares_file.is_file():
+        try:
+            shares = json.loads(shares_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            shares = []
+        if isinstance(shares, list):
+            mounted: set[str] = set()
+            try:
+                for line in Path("/proc/mounts").read_text(encoding="utf-8").splitlines():
+                    parts = line.split()
+                    if len(parts) > 1:
+                        mounted.add(parts[1])
+            except OSError:
+                pass
+            for share in shares:
+                if not isinstance(share, dict):
+                    continue
+                name = share.get("name") or share.get("host") or "nas"
+                mp = str(share.get("mountpoint") or "").strip()
+                mp = os.path.expanduser(mp) if mp else str(Path.home() / "nas" / _safe_share_name(name))
+                if mp in mounted:
+                    roots.append((str(name), Path(mp)))
 
-    rows = [f"dir  {base}"]
+    found: dict[str, tuple[Path, str, int]] = {}
+    for share_name, base in roots:
+        if not base.is_dir():
+            continue
+        for path in base.rglob("*.ipa"):
+            if not path.is_file() or len(path.relative_to(base).parts) > 3:
+                continue
+            label = f"[{share_name}] {path.name}" if share_name else path.name
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            found[str(path)] = (path, label, size)
+    return sorted(found.values(), key=lambda item: item[1].lower())
+
+
+def cmd_list(args) -> None:
+    """List .ipa files in ~/ipa and ZeroFilmz-mounted NAS shares."""
+    items = collect_ipa_files()
+    rows = [f"dir  ~/ipa + NAS ({len(items)} ipa)"]
     if items:
-        for i, name in enumerate(items[:8], 1):
-            rows.append(f"{i}  {name}")
+        for i, (_path, label, _size) in enumerate(items[:8], 1):
+            rows.append(f"{i}  {label[:28]}")
     else:
-        rows.append("(no .ipa files here)")
+        rows.append("(no .ipa; mount NAS in ZeroFilmz)")
+    emit({"ok": True, "rows": rows,
+          "dir": str(Path.home() / "ipa"),
+          "items": [str(p) for p, _, _ in items],
+          "count": len(items)})
 
-    emit({"ok": True, "rows": rows, "dir": str(base), "items": items, "count": len(items)})
+
+def cmd_select(args) -> None:
+    """Choose an IPA from list by 1-based index and store its path in sign.json."""
+    items = collect_ipa_files()
+    idx = int(args.index)
+    if not (1 <= idx <= len(items)):
+        emit({"ok": False, "error": f"index out of range: {idx}",
+              "rows": ["invalid index"]})
+        return
+    path, label, _size = items[idx - 1]
+    cfg: dict = {}
+    if CONFIG_PATH.is_file():
+        try:
+            cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            cfg = {}
+    cfg["ipa"] = str(path)
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    emit({"ok": True, "ipa": str(path),
+          "rows": [f"selected  {label[:26]}", "press 5 to sign"]})
 
 
 def cmd_config(args) -> None:
@@ -417,7 +497,7 @@ def cmd_config(args) -> None:
 def main() -> None:
     global _LINES_MODE, _LINES_COMMAND
 
-    parser = argparse.ArgumentParser(prog="zeroiossideloadctl", description=__doc__)
+    parser = argparse.ArgumentParser(prog="zeroipactl", description=__doc__)
     parser.add_argument("--lines", action="store_true",
                         help="print fixed-width text rows instead of JSON (for the on-device UI)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -438,8 +518,12 @@ def main() -> None:
     p_config = sub.add_parser("config", help="show the current signing configuration")
     p_config.set_defaults(func=cmd_config)
 
-    p_list = sub.add_parser("list", help="list .ipa files next to the configured ipa path")
+    p_list = sub.add_parser("list", help="list .ipa files in ~/ipa and ZeroFilmz NAS mounts")
     p_list.set_defaults(func=cmd_list)
+
+    p_select = sub.add_parser("select", help="choose an IPA from list by index")
+    p_select.add_argument("index", type=int, help="1-based index from list")
+    p_select.set_defaults(func=cmd_select)
 
     args = parser.parse_args()
     _LINES_MODE = args.lines

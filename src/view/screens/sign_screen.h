@@ -1,5 +1,5 @@
 /*
- * ZeroiOSSideload - Sign configuration screen
+ * ZeroIPA - Sign configuration screen
  * SPDX-License-Identifier: MIT
  */
 

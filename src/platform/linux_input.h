@@ -18,6 +18,11 @@ using GlobalKeyListener = bool (*)(uint32_t key,
                                    const char* key_name,
                                    bool long_pressed,
                                    void* user_data);
+// 按住进度回调（对齐 ZeroFilmz 的长按 ESC 倒计时）：按键按住期间每 40ms 触发。
+using HoldProgressListener = void (*)(uint32_t key,
+                                      uint32_t elapsed_ms,
+                                      uint32_t total_ms,
+                                      void* user_data);
 
 void init_key_input(lv_display_t* display);
 void attach_key_router(lv_indev_t* indev);
@@ -28,6 +33,8 @@ void set_key_release_listener(KeyReleaseListener listener, void* user_data);
 void clear_key_release_listener(KeyReleaseListener listener, void* user_data);
 void set_global_key_listener(GlobalKeyListener listener, void* user_data);
 void clear_global_key_listener(GlobalKeyListener listener, void* user_data);
+void set_hold_progress_listener(HoldProgressListener listener, void* user_data);
+void clear_hold_progress_listener(HoldProgressListener listener, void* user_data);
 const char* describe_key(uint32_t key);
 
 } // namespace platform

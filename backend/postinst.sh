@@ -1,15 +1,15 @@
 #!/bin/sh
-# ZeroiOSSideload postinst — 给 zsign 加可执行位并生成用户配置目录。
+# ZeroIPA postinst — 给 zsign 加可执行位并生成用户配置目录。
 set -e
 
-APP_NAME="zeroiossideload"
+APP_NAME="zeroipa"
 BACKEND_DIR="/usr/share/${APP_NAME}/backend"
 
 if [ -f "${BACKEND_DIR}/zsign/zsign-arm64" ]; then
     chmod +x "${BACKEND_DIR}/zsign/zsign-arm64" || true
 fi
-if [ -f "${BACKEND_DIR}/zeroiossideloadctl" ]; then
-    chmod +x "${BACKEND_DIR}/zeroiossideloadctl" || true
+if [ -f "${BACKEND_DIR}/zeroipactl" ]; then
+    chmod +x "${BACKEND_DIR}/zeroipactl" || true
 fi
 if [ -f "${BACKEND_DIR}/setup.sh" ]; then
     chmod +x "${BACKEND_DIR}/setup.sh" || true
@@ -29,7 +29,7 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 
 echo "[${APP_NAME}] installed. Configure ~/.config/${APP_NAME}/sign.json then run:"
-echo "  zeroiossideloadctl status"
+echo "  zeroipactl status"
 echo "Optional auto-renewal: systemctl --user enable --now ${APP_NAME}-renew.timer"
 
 exit 0

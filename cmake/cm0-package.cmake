@@ -6,7 +6,7 @@
 
 include(GNUInstallDirs)
 
-set(APP_DISPLAY_NAME "ZeroiOSSideload" CACHE STRING "Human-readable application name used by launchers and package filename")
+set(APP_DISPLAY_NAME "ZeroIPA" CACHE STRING "Human-readable application name used by launchers and package filename")
 set(APP_DEBIAN_REVISION "rev1" CACHE STRING "Debian package revision/vendor suffix")
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 # Deliberately a placeholder: the store rejects packages whose Maintainer is
@@ -34,7 +34,7 @@ install(TARGETS ${PROJECT_NAME}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/config/zeroiossideload.conf"
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/config/zeroipa.conf"
     DESTINATION "/etc"
 )
 
@@ -85,16 +85,16 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/backend/"
     PATTERN "*.md" EXCLUDE
 )
 # Naked Python CLI also lands on PATH as a console entry point.
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/backend/zeroiossideloadctl"
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/backend/zeroipactl"
     DESTINATION "${CMAKE_INSTALL_BINDIR}"
-    RENAME "zeroiossideloadctl"
+    RENAME "zeroipactl"
     PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
                 GROUP_READ GROUP_EXECUTE
                 WORLD_READ WORLD_EXECUTE
 )
 install(FILES
-    "${CMAKE_CURRENT_SOURCE_DIR}/backend/zeroiossideload-renew.service"
-    "${CMAKE_CURRENT_SOURCE_DIR}/backend/zeroiossideload-renew.timer"
+    "${CMAKE_CURRENT_SOURCE_DIR}/backend/zeroipa-renew.service"
+    "${CMAKE_CURRENT_SOURCE_DIR}/backend/zeroipa-renew.timer"
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/system"
     OPTIONAL
 )

@@ -1,7 +1,7 @@
 @echo off
 setlocal
 set "CPZ=D:\CardputerZero"
-set "PROJ=%CPZ%\projects\ZeroiOSSideload"
+set "PROJ=%CPZ%\projects\ZeroIPA"
 set "PATH=%CPZ%\tools\cmake\bin;%CPZ%\tools\ninja;%CPZ%\tools\mingw64\bin;%PATH%"
 
 echo === CONFIGURE
