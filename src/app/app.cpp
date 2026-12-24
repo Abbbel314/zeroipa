@@ -538,7 +538,9 @@ int Application::run() {
 #endif
     ) {
         lv_timer_handler();
-        lv_delay_ms(5);
+        // Yield a bit longer: on the single-core device a 5ms loop kept the CPU
+        // pegged at ~99%, making SSH/launcher sluggish and exits feel frozen.
+        lv_delay_ms(12);
     }
 
     if (quit_observer) {
