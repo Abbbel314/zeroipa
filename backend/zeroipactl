@@ -220,15 +220,21 @@ def do_sign() -> dict:
     password = cfg.get("cert_password", "")
 
     if not ZSIGN.is_file():
-        raise SignError(f"zsign binary missing: {ZSIGN}")
+        raise SignError(f"zsign 缺失：{ZSIGN}")
     if not ipa.is_file():
-        raise SignError(f"ipa not found: {ipa}")
+        raise SignError(f"找不到 IPA：{ipa}")
     if not cert.is_file():
-        raise SignError(f"p12 not found: {cert}")
+        if not cfg.get("cert"):
+            raise SignError("sign.json 未配置 cert（p12 证书）",
+                            hint="在 ~/.config/zeroipa/sign.json 填 cert / cert_password / provision")
+        raise SignError(f"找不到 p12 证书：{cert}")
     if not provision.is_file():
-        raise SignError(f"provision not found: {provision}")
+        if not cfg.get("provision"):
+            raise SignError("sign.json 未配置 provision（描述文件）",
+                            hint="在 ~/.config/zeroipa/sign.json 填 provision 路径")
+        raise SignError(f"找不到描述文件：{provision}")
     if not os.access(ZSIGN, os.X_OK):
-        raise SignError(f"zsign is not executable: {ZSIGN}", hint=f"chmod +x {ZSIGN}")
+        raise SignError(f"zsign 不可执行：{ZSIGN}", hint=f"chmod +x {ZSIGN}")
 
     out_dir = Path(cfg.get("output_dir", DEFAULT_OUT_DIR))
     out_dir.mkdir(parents=True, exist_ok=True)

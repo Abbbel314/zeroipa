@@ -34,8 +34,8 @@ void ButterScreen::build_content(lv_obj_t* content) {
     lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(root, 3, 0);
-    lv_obj_set_style_pad_row(root, 1, 0);
+    lv_obj_set_style_pad_all(root, 2, 0);
+    lv_obj_set_style_pad_row(root, 0, 0);
     lv_obj_clear_flag(root, LV_OBJ_FLAG_SCROLLABLE);
 
     auto* font12 = assets().load_standard_font(12, app::StandardFontWeight::Regular);
