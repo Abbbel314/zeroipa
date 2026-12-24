@@ -61,7 +61,7 @@ void ButterScreen::build_content(lv_obj_t* content) {
     }
 
     footer_ = lv_label_create(root);
-    lv_label_set_text(footer_, "Z/C 移动  ENT 选择  DEL 返回");
+    lv_label_set_text(footer_, "方向 移动  ENT 选择  DEL 返回");
     lv_obj_set_style_text_font(footer_, font12 ? font12 : &lv_font_montserrat_12, 0);
     reactive::bind_theme(footer_, view_model().dark_mode_subject(), reactive::ThemeRole::Text);
 
