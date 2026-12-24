@@ -61,7 +61,7 @@ void ButterScreen::build_content(lv_obj_t* content) {
     }
 
     footer_ = lv_label_create(root);
-    lv_label_set_text(footer_, "方向 移动  ENT 选择  DEL 返回");
+    lv_label_set_text(footer_, "F/X 上下 Z/C 左右 ENT 选 DEL 返回");
     lv_obj_set_style_text_font(footer_, font12 ? font12 : &lv_font_montserrat_12, 0);
     reactive::bind_theme(footer_, view_model().dark_mode_subject(), reactive::ThemeRole::Text);
 
@@ -118,12 +118,16 @@ bool ButterScreen::handle_active_key(uint32_t key) {
     switch (key) {
         case LV_KEY_UP:
         case LV_KEY_LEFT:
+        case 'f':
+        case 'F':
         case 'z':
         case 'Z':
             active_->move(-1);
             return true;
         case LV_KEY_DOWN:
         case LV_KEY_RIGHT:
+        case 'x':
+        case 'X':
         case 'c':
         case 'C':
             active_->move(1);

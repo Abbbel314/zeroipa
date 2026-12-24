@@ -25,6 +25,13 @@ if [ -n "${TARGET_HOME}" ] && [ -d "${TARGET_HOME}" ]; then
     chown -R "${TARGET_USER}:${TARGET_USER}" "${TARGET_HOME}/.config/${APP_NAME}" "${TARGET_HOME}/ipa" 2>/dev/null || true
 fi
 
+# 允许 zeroipactl 自行拉起 usbmuxd（iPhone 热插拔时 udev 会自动起，这里兜底冷启动）。
+if [ -d /etc/sudoers.d ] && [ -n "${TARGET_USER}" ] && id "${TARGET_USER}" >/dev/null 2>&1; then
+    printf '%s ALL=(root) NOPASSWD: /usr/bin/systemctl start usbmuxd\n' "${TARGET_USER}" \
+        > /etc/sudoers.d/${APP_NAME}-usbmuxd 2>/dev/null || true
+    chmod 440 /etc/sudoers.d/${APP_NAME}-usbmuxd 2>/dev/null || true
+fi
+
 # systemd 环境下重载 unit，让续签 timer 可用（未启用，由用户决定）。
 if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload >/dev/null 2>&1 || true

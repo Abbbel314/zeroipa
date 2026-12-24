@@ -120,7 +120,8 @@ def _render_lines(payload: dict) -> list[str]:
 
     if cmd in ("sign", "renew"):
         name = _basename(payload.get("output", ""))
-        stage = {"done": "完成", "signed-only": "仅签名", "renewed": "已续签"}.get(
+        stage = {"done": "完成", "signed-only": "仅签名", "renewed": "已续签",
+                 "installed": "已装 iPhone"}.get(
             payload.get("stage", "done"), payload.get("stage", "完成"))
         return [
             fit("已签名", name or "成功"),
@@ -211,18 +212,91 @@ def provision_expiry(provision: Path) -> str | None:
 # sub-commands
 # --------------------------------------------------------------------------- #
 
+def _free_sign(cfg: dict, ipa: Path) -> dict:
+    """Free Apple ID mode: EmLoad provisions a team-scoped App ID per IPA,
+    strips app extensions, signs with zsign and installs to the iPhone."""
+    python = Path(cfg.get("emload_python") or "").expanduser() if cfg.get("emload_python") \
+        else Path.home() / ".venvs" / "emload" / "bin" / "python"
+    helper = BACKEND_DIR / "zeroipa_emload_sign.py"
+    if not python.is_file():
+        raise SignError("EmLoad 未安装（免费账号签名需要它）",
+                        hint="先装 EmLoad：~/.venvs/emload（见 docs）")
+    if not helper.is_file():
+        raise SignError(f"缺少辅助脚本：{helper}")
+
+    if shutil.which("systemctl"):
+        # Hotplug starts usbmuxd via udev; nudge it on cold boot / after a
+        # disconnect (sudoers drop-in zeroipa-usbmuxd grants this one command).
+        try_run(["sudo", "-n", "systemctl", "start", "usbmuxd"], timeout=10)
+        try_run(["systemctl", "start", "usbmuxd"], timeout=10)
+
+    out_dir = Path(cfg.get("output_dir", DEFAULT_OUT_DIR))
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    cmd = [str(python), str(helper), str(ipa), "--signed-dir", str(out_dir)]
+    if cfg.get("udid"):
+        cmd += ["--udid", str(cfg["udid"])]
+    env = dict(os.environ)
+    env.setdefault("EMLOAD_ZSIGN", str(ZSIGN))
+
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1500, env=env)
+    except subprocess.TimeoutExpired:
+        raise SignError("免费账号签名超时（1500 秒）")
+    except OSError as exc:
+        raise SignError(f"无法启动 EmLoad 签名：{exc}")
+
+    payload = None
+    for line in reversed((proc.stdout or "").strip().splitlines()):
+        text = line.strip()
+        if text.startswith("{"):
+            try:
+                payload = json.loads(text)
+                break
+            except json.JSONDecodeError:
+                continue
+
+    log = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()[-1800:]
+    if not payload or not payload.get("ok"):
+        error = (payload or {}).get("error") if isinstance(payload, dict) else None
+        raise SignError(f"签名失败：{error or 'EmLoad 没有返回结果'}", log=log[-1200:])
+
+    res = payload.get("result") or {}
+    signed = res.get("signed_ipa") or ""
+    size = Path(signed).stat().st_size if signed and Path(signed).is_file() else 0
+    expires = (res.get("expires_at") or "")[:10] or None
+
+    cfg["last_signed"] = signed
+    cfg["last_expires"] = expires
+    cfg["last_bundle_id"] = res.get("bundle_id", "")
+    _write_config(cfg)
+
+    return {
+        "ok": True,
+        "output": signed or str(ipa),
+        "size": size,
+        "expires": expires,
+        "stage": "installed",
+        "log": log[-500:],
+    }
+
+
 def do_sign() -> dict:
     """Sign the configured IPA. Returns a result dict; raises SignError on failure."""
     cfg = load_config()
     ipa = Path(cfg.get("ipa", ""))
+    if not ipa.is_file():
+        raise SignError(f"找不到 IPA：{ipa}")
+
+    if cfg.get("free_account"):
+        return _free_sign(cfg, ipa)
+
     cert = Path(cfg.get("cert", ""))
     provision = Path(cfg.get("provision", ""))
     password = cfg.get("cert_password", "")
 
     if not ZSIGN.is_file():
         raise SignError(f"zsign 缺失：{ZSIGN}")
-    if not ipa.is_file():
-        raise SignError(f"找不到 IPA：{ipa}")
     if not cert.is_file():
         if not cfg.get("cert"):
             raise SignError("sign.json 未配置 cert（p12 证书）",
@@ -339,8 +413,11 @@ def cmd_status(args) -> None:
         if listing:
             devices = [line.strip() for line in listing.stdout.splitlines() if line.strip()]
 
-    provision = Path(cfg.get("provision", "")) if cfg.get("provision") else None
-    expires = provision_expiry(provision) if provision and provision.is_file() else None
+    if cfg.get("free_account"):
+        expires = cfg.get("last_expires")
+    else:
+        provision = Path(cfg.get("provision", "")) if cfg.get("provision") else None
+        expires = provision_expiry(provision) if provision and provision.is_file() else None
 
     emit({
         "ok": True,
@@ -365,6 +442,17 @@ def cmd_renew(args) -> None:
     cfg = load_config()
     cfg["last_signed"] = signed["output"]
     _write_config(cfg)
+
+    if cfg.get("free_account"):
+        # EmLoad already re-provisioned, re-signed and re-installed on the
+        # attached iPhone; nothing left to do with ideviceinstaller.
+        devices = []
+        if shutil.which("idevice_id"):
+            listing = try_run(["idevice_id", "-l"])
+            if listing:
+                devices = [line.strip() for line in listing.stdout.splitlines() if line.strip()]
+        emit({**signed, "stage": "renewed", "devices": devices})
+        return
 
     installer = shutil.which("ideviceinstaller")
     devices = []
@@ -540,6 +628,17 @@ def cmd_config(args) -> None:
     def name(key: str) -> str:
         value = str(cfg.get(key, "")).strip()
         return _basename(value) if value else "--"
+
+    if cfg.get("free_account"):
+        emit({
+            "ok": True,
+            "ipa": name("ipa"),
+            "cert": "EmLoad 自动",
+            "provision": "按 App 生成",
+            "bundle": "团队后缀",
+            "method": "免费 Apple ID (EmLoad)",
+        })
+        return
 
     method = "zsign (local)"
     if cfg.get("bundle_id"):
