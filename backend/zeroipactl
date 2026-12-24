@@ -26,9 +26,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 APP_NAME = "zeroipa"
-BACKEND_DIR = Path(os.environ.get("ZEROIPA_BACKEND_DIR",
-                                  os.environ.get("ZEROIOS_BACKEND_DIR",
-                                                 Path(__file__).resolve().parent)))
+# /usr/bin/zeroipactl is a copy of the backend CLI; its real data lives in
+# /usr/share/zeroipa/backend. Prefer that installed path when present, then
+# fall back to the script's own directory for local development.
+_INSTALLED_BACKEND = Path("/usr/share") / APP_NAME / "backend"
+BACKEND_DIR = Path(os.environ.get(
+    "ZEROIPA_BACKEND_DIR",
+    _INSTALLED_BACKEND if _INSTALLED_BACKEND.is_dir() else Path(__file__).resolve().parent,
+))
 ZSIGN = BACKEND_DIR / "zsign" / "zsign-arm64"
 CONFIG_PATH = Path.home() / ".config" / APP_NAME / "sign.json"
 DEFAULT_OUT_DIR = Path.home() / "ipa" / "signed"
