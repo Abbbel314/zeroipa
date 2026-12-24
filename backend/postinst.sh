@@ -20,7 +20,9 @@ TARGET_USER="${SUDO_USER:-$(id -un)}"
 TARGET_HOME="$(getent passwd "${TARGET_USER}" 2>/dev/null | cut -d: -f6 || true)"
 if [ -n "${TARGET_HOME}" ] && [ -d "${TARGET_HOME}" ]; then
     mkdir -p "${TARGET_HOME}/.config/${APP_NAME}" || true
-    chown -R "${TARGET_USER}:${TARGET_USER}" "${TARGET_HOME}/.config/${APP_NAME}" 2>/dev/null || true
+    # Default local IPA drop folder (~/ipa): create it on install.
+    mkdir -p "${TARGET_HOME}/ipa" || true
+    chown -R "${TARGET_USER}:${TARGET_USER}" "${TARGET_HOME}/.config/${APP_NAME}" "${TARGET_HOME}/ipa" 2>/dev/null || true
 fi
 
 # systemd 环境下重载 unit，让续签 timer 可用（未启用，由用户决定）。

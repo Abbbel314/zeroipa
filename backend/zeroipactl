@@ -63,13 +63,22 @@ def emit(payload: dict) -> None:
     When --lines is active, print the human-facing text rows instead so the
     LVGL UI can display them without a JSON parser.
     """
-    if _LINES_MODE and payload.get("ok"):
-        rows = payload.get("rows")
-        if not isinstance(rows, list):
-            rows = _render_lines(payload)
+    if _LINES_MODE:
+        if payload.get("ok"):
+            rows = payload.get("rows")
+            if not isinstance(rows, list):
+                rows = _render_lines(payload)
+        else:
+            # Never leak raw JSON into the on-device UI; print readable rows.
+            rows = payload.get("rows")
+            if not isinstance(rows, list) or not rows:
+                rows = [f"错误：{payload.get('error') or '失败'}"]
+                hint = payload.get("hint")
+                if hint:
+                    rows.append(f"提示：{hint}")
         for line in rows:
             print(line)
-        sys.exit(0)
+        sys.exit(0 if payload.get("ok") else 1)
     print(json.dumps(payload, ensure_ascii=False))
     sys.exit(0 if payload.get("ok") else 1)
 
