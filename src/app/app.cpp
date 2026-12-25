@@ -179,6 +179,24 @@ public:
         }
     }
 
+    // Called from the main loop; surfaces the async sign result as a toast.
+    void poll_sign() {
+        backend::CommandResult result;
+        if (!backend::sign_async_take_result(result)) {
+            return;
+        }
+        if (result.ok) {
+            const std::string first = result.lines.empty() ? "signed" : result.lines.front();
+            LOG_INFO("sign finished: ok ({})", first);
+            toast_->show(first, view::widgets::ToastTone::Success, 2600);
+        }
+        else {
+            const std::string err = result.lines.empty() ? "sign failed" : result.lines.front();
+            LOG_WARN("sign finished: failed ({})", err);
+            toast_->show(err, view::widgets::ToastTone::Error, 3200);
+        }
+    }
+
 private:
     bool handle_key(uint32_t key, bool long_pressed) {
         // Theme: key 9 (single press, fastest) or F12 (fn+P). Key 8 stays unbound.
@@ -212,6 +230,13 @@ private:
                                  3200);
                 }
             }
+            return true;
+        }
+
+        // While signing runs in the background, ignore ENTER repeats, page
+        // switching and back/exit so the job isn't disturbed; the progress bar
+        // on the Sign page reports state.
+        if (backend::sign_async_running()) {
             return true;
         }
 
@@ -253,17 +278,12 @@ private:
             return true;
         }
 
-        // ENTER on the Sign page runs the signing backend.
+        // ENTER on the Sign page starts signing on a background thread; the
+        // result is polled in the main loop and shown as a toast.
         if (key == LV_KEY_ENTER && !long_pressed &&
             view_model_.current_page() == model::AppPage::Sign) {
-            const auto result = backend::sign();
-            if (result.ok) {
-                const std::string first = result.lines.empty() ? "signed" : result.lines.front();
-                toast_->show(first, view::widgets::ToastTone::Success, 2600);
-            }
-            else {
-                const std::string err = result.lines.empty() ? "sign failed" : result.lines.front();
-                toast_->show(err, view::widgets::ToastTone::Error, 3200);
+            if (backend::sign_async_start()) {
+                LOG_INFO("sign started (async)");
             }
             return true;
         }
@@ -396,7 +416,7 @@ private:
                                        uint32_t total_ms,
                                        void* user_data) {
         auto* controller = static_cast<ShortcutController*>(user_data);
-        if (controller && key == LV_KEY_ESC) {
+        if (controller && key == LV_KEY_ESC && !backend::sign_async_running()) {
             controller->update_hold_banner(elapsed_ms, total_ms);
         }
     }
@@ -544,11 +564,14 @@ int Application::run() {
            && simulator_frame.process_events()
 #endif
     ) {
+        shortcuts.poll_sign();
         lv_timer_handler();
         // Yield a bit longer: on the single-core device a 5ms loop kept the CPU
         // pegged at ~99%, making SSH/launcher sluggish and exits feel frozen.
         lv_delay_ms(12);
     }
+
+    backend::sign_async_shutdown();
 
     if (quit_observer) {
         lv_observer_remove(quit_observer);

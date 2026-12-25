@@ -7,9 +7,13 @@
 #include "backend_bridge.h"
 
 #include <array>
+#include <chrono>
 #include <cstdio>
+#include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #if !USE_DESKTOP
@@ -78,6 +82,11 @@ CommandResult run_lines(const std::string& args) {
 
 #if USE_DESKTOP
     (void)kCliName;
+    if (args.rfind("sign", 0) == 0) {
+        // Mock signing takes ~1.8s so the indeterminate progress bar is visible
+        // on the desktop simulator (desktop only; never slows the device).
+        std::this_thread::sleep_for(std::chrono::milliseconds(1800));
+    }
     result.ok = true;
     result.exit_code = 0;
     result.lines = mock_lines(args);
@@ -125,5 +134,77 @@ CommandResult select_ipa(int index) {
 }
 CommandResult sign()    { return run_lines("sign"); }
 CommandResult install() { return run_lines("install"); }
+
+namespace {
+
+std::mutex g_sign_mutex;
+SignAsyncState g_sign_state = SignAsyncState::Idle;
+CommandResult g_sign_result;
+std::thread g_sign_worker;
+
+} // namespace
+
+bool sign_async_start() {
+    std::thread finished_worker;
+    {
+        std::lock_guard<std::mutex> lock(g_sign_mutex);
+        if (g_sign_state == SignAsyncState::Running) {
+            return false;
+        }
+        if (g_sign_worker.joinable()) {
+            finished_worker = std::move(g_sign_worker);
+        }
+        g_sign_result = CommandResult{};
+        g_sign_state = SignAsyncState::Running;
+        g_sign_worker = std::thread([] {
+            CommandResult result = sign();
+            std::lock_guard<std::mutex> lk(g_sign_mutex);
+            g_sign_result = std::move(result);
+            g_sign_state = SignAsyncState::Finished;
+        });
+    }
+    if (finished_worker.joinable()) {
+        finished_worker.join();
+    }
+    return true;
+}
+
+bool sign_async_running() {
+    std::lock_guard<std::mutex> lock(g_sign_mutex);
+    return g_sign_state == SignAsyncState::Running;
+}
+
+bool sign_async_take_result(CommandResult& out) {
+    std::thread finished_worker;
+    {
+        std::lock_guard<std::mutex> lock(g_sign_mutex);
+        if (g_sign_state != SignAsyncState::Finished) {
+            return false;
+        }
+        out = g_sign_result;
+        g_sign_result = CommandResult{};
+        g_sign_state = SignAsyncState::Idle;
+        if (g_sign_worker.joinable()) {
+            finished_worker = std::move(g_sign_worker);
+        }
+    }
+    if (finished_worker.joinable()) {
+        finished_worker.join();
+    }
+    return true;
+}
+
+void sign_async_shutdown() {
+    std::thread worker;
+    {
+        std::lock_guard<std::mutex> lock(g_sign_mutex);
+        if (g_sign_worker.joinable()) {
+            worker = std::move(g_sign_worker);
+        }
+    }
+    if (worker.joinable()) {
+        worker.join();
+    }
+}
 
 } // namespace backend
