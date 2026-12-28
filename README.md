@@ -1,5 +1,7 @@
 # ZeroIPA
 
+中文 | [English](README.en.md)
+
 把 CardputerZero 变成一台 iOS 侧载工作站：从 NAS 或本机选 IPA，用免费 Apple ID 签名，再通过 USB 装到 iPhone 上，全程不用开电脑。
 
 ## 功能
